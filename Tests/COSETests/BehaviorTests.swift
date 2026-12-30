@@ -343,3 +343,42 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     _ = try COSEEncrypt(decoding: encrypt)
   }
 }
+
+@Suite struct UnprotectedAlgorithmTests {
+  private let payload = Data([1])
+  private let key = P256.Signing.PrivateKey()
+  private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
+  private let unprotectedAlgorithm: CBORMap = [1: -7]
+
+  @Test func signHelpersRefuseAnUnprotectedAlgorithmByDefault() throws {
+    #expect(throws: COSEError.self) { try COSESign1.sign(payload: payload, unprotected: unprotectedAlgorithm, using: key) }
+    #expect(throws: COSEError.self) {
+      try COSESign.sign(payload: payload, signers: [.init(key, unprotected: unprotectedAlgorithm)])
+    }
+    #expect(throws: COSEError.self) {
+      try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], using: mac)
+    }
+    #expect(throws: COSEError.self) {
+      try COSEMac.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], recipients: [recipient], using: mac)
+    }
+  }
+
+  @Test func theCallerCanOptOut() throws {
+    let message = try COSESign1.sign(payload: payload, unprotected: unprotectedAlgorithm, requireProtectedAlgorithm: false, using: key)
+    try message.verify(using: key.publicKey, requireProtectedAlgorithm: false)
+    _ = try COSESign.sign(payload: payload, requireProtectedAlgorithm: false, signers: [.init(key, unprotected: unprotectedAlgorithm)])
+    _ = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], requireProtectedAlgorithm: false, using: mac)
+    _ = try COSEMac.authenticate(
+      payload: payload,
+      algorithm: .hmacSHA256,
+      unprotected: [1: 5],
+      recipients: [recipient],
+      requireProtectedAlgorithm: false,
+      using: mac
+    )
+  }
+
+  private var recipient: COSERecipient {
+    COSERecipient(headers: try! COSEHeaders(), ciphertext: Data())
+  }
+}

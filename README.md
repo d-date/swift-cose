@@ -16,6 +16,8 @@ try received.verify(using: key.publicKey)           // throws COSEError.invalidS
 
 - Messages: `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. They read with or without their tag and write either way. Encrypt structures carry no content encryption.
 - `COSEHeaders` keeps the protected bucket as the bytes it was read from, since those bytes are what is signed. A label in both buckets, a non-integer and non-text label, and a malformed `crit` are refused.
+- The decoding options you pass to `init(decoding:options:)` also apply to the protected headers inside the message.
+- `sign` and `authenticate` put `alg` in the protected header and refuse one that the caller put in `unprotected`, which `verify` would refuse too. Pass `requireProtectedAlgorithm: false` to both to allow it.
 - `COSEStructure` writes `Sig_structure`, `MAC_structure` and `Enc_structure` straight into one buffer, with `external_aad` and a detached payload.
 - ES256, ES384, ES512, EdDSA and the RFC 9864 fully-specified IDs (ESP256, ESP384, ESP512, Ed25519) sign and verify with swift-crypto keys. A key only takes the algorithms of its own curve. HMAC 256/64, 256/256, 384/384 and 512/512 use `SymmetricKey`, and tags are compared in constant time.
 - `COSEKey` and `COSEKeySet` read and write EC2 (P-256, P-384, P-521, compressed points too), OKP (Ed25519) and symmetric keys, and keep every parameter they do not know.

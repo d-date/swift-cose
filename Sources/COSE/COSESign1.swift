@@ -70,16 +70,18 @@ public struct COSESign1: Hashable, Sendable {
   }
 
   /// Signs `payload`, which is left out of the message when `detach` is set.
-  /// `alg` is added to the protected header unless a bucket already has it.
+  /// `alg` is added to the protected header unless it is already there; one in `unprotected` is
+  /// refused unless `requireProtectedAlgorithm` is `false`.
   public static func sign(
     payload: Data,
     protected: CBORMap = CBORMap(),
     unprotected: CBORMap = CBORMap(),
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using signer: some COSESigner
   ) throws(COSEError) -> COSESign1 {
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.signature1(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return COSESign1(headers: headers, payload: detach ? nil : payload, signature: try signer.signature(over: message))
   }

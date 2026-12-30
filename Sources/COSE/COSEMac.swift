@@ -105,7 +105,8 @@ public struct COSEMac0: Hashable, Sendable {
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
   }
 
-  /// `alg` is added to the protected header unless a bucket already has it.
+  /// `alg` is added to the protected header unless it is already there; one in `unprotected` is
+  /// refused unless `requireProtectedAlgorithm` is `false`.
   public static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,
@@ -113,9 +114,10 @@ public struct COSEMac0: Hashable, Sendable {
     unprotected: CBORMap = CBORMap(),
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using key: some COSEAuthenticator
   ) throws(COSEError) -> COSEMac0 {
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.mac0(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return COSEMac0(
       headers: headers,
@@ -201,10 +203,11 @@ public struct COSEMac: Hashable, Sendable {
     recipients: [COSERecipient],
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using key: some COSEAuthenticator
   ) throws(COSEError) -> COSEMac {
     guard !recipients.isEmpty else { throw .invalidFormat("COSE_Mac needs at least one recipient") }
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.mac(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return COSEMac(
       headers: headers,

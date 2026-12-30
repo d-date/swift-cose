@@ -120,13 +120,14 @@ public struct COSESign: Hashable, Sendable {
     unprotected: CBORMap = CBORMap(),
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     signers: [Signer]
   ) throws(COSEError) -> COSESign {
     guard !signers.isEmpty else { throw .invalidFormat("COSE_Sign needs at least one signature") }
     let body = try COSEHeaders(protected: protected, unprotected: unprotected)
     var signatures: [COSESignature] = []
     for entry in signers {
-      let headers = try COSEParsing.headers(entry.protected, entry.unprotected, algorithm: entry.signer.algorithm)
+      let headers = try COSEParsing.headers(entry.protected, entry.unprotected, algorithm: entry.signer.algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
       let message = COSEStructure.signature(
         bodyProtectedBytes: body.signedProtectedBytes,
         signProtectedBytes: headers.signedProtectedBytes,
