@@ -89,6 +89,19 @@ enum SHA512t256 {
     h = t1 &+ (rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) &+ ((a & b) | (c & (a | b)))
   }
 
+  @inline(__always)
+  private static func expand(_ w: UnsafeMutablePointer<UInt64>, _ i: Int) -> UInt64 {
+    let w15 = w[(i + 1) & 15]
+    let w2 = w[(i + 14) & 15]
+    let s0 = rotr(w15, 1) ^ rotr(w15, 8) ^ (w15 &>> 7)
+    let s1 = rotr(w2, 19) ^ rotr(w2, 61) ^ (w2 &>> 6)
+    let value = w[i] &+ s0 &+ w[(i + 9) & 15] &+ s1
+    w[i] = value
+    return value
+  }
+
+  /// Sixteen schedule words rolling through `w` while the rounds run, so that the schedule's own
+  /// dependency chain overlaps the rounds' instead of finishing first.
   private static func compress(
     _ state: UnsafeMutablePointer<UInt64>,
     _ w: UnsafeMutablePointer<UInt64>,
@@ -98,13 +111,6 @@ enum SHA512t256 {
     for i in 0..<16 {
       w[i] = UInt64(bigEndian: block.loadUnaligned(fromByteOffset: i * 8, as: UInt64.self))
     }
-    for i in 16..<80 {
-      let w15 = w[i - 15]
-      let w2 = w[i - 2]
-      let s0 = rotr(w15, 1) ^ rotr(w15, 8) ^ (w15 &>> 7)
-      let s1 = rotr(w2, 19) ^ rotr(w2, 61) ^ (w2 &>> 6)
-      w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
-    }
     var a = state[0]
     var b = state[1]
     var c = state[2]
@@ -113,17 +119,41 @@ enum SHA512t256 {
     var f = state[5]
     var g = state[6]
     var h = state[7]
-    var i = 0
-    while i < 80 {
-      round(a, b, c, &d, e, f, g, &h, k[i] &+ w[i])
-      round(h, a, b, &c, d, e, f, &g, k[i + 1] &+ w[i + 1])
-      round(g, h, a, &b, c, d, e, &f, k[i + 2] &+ w[i + 2])
-      round(f, g, h, &a, b, c, d, &e, k[i + 3] &+ w[i + 3])
-      round(e, f, g, &h, a, b, c, &d, k[i + 4] &+ w[i + 4])
-      round(d, e, f, &g, h, a, b, &c, k[i + 5] &+ w[i + 5])
-      round(c, d, e, &f, g, h, a, &b, k[i + 6] &+ w[i + 6])
-      round(b, c, d, &e, f, g, h, &a, k[i + 7] &+ w[i + 7])
-      i += 8
+    round(a, b, c, &d, e, f, g, &h, k[0] &+ w[0])
+    round(h, a, b, &c, d, e, f, &g, k[1] &+ w[1])
+    round(g, h, a, &b, c, d, e, &f, k[2] &+ w[2])
+    round(f, g, h, &a, b, c, d, &e, k[3] &+ w[3])
+    round(e, f, g, &h, a, b, c, &d, k[4] &+ w[4])
+    round(d, e, f, &g, h, a, b, &c, k[5] &+ w[5])
+    round(c, d, e, &f, g, h, a, &b, k[6] &+ w[6])
+    round(b, c, d, &e, f, g, h, &a, k[7] &+ w[7])
+    round(a, b, c, &d, e, f, g, &h, k[8] &+ w[8])
+    round(h, a, b, &c, d, e, f, &g, k[9] &+ w[9])
+    round(g, h, a, &b, c, d, e, &f, k[10] &+ w[10])
+    round(f, g, h, &a, b, c, d, &e, k[11] &+ w[11])
+    round(e, f, g, &h, a, b, c, &d, k[12] &+ w[12])
+    round(d, e, f, &g, h, a, b, &c, k[13] &+ w[13])
+    round(c, d, e, &f, g, h, a, &b, k[14] &+ w[14])
+    round(b, c, d, &e, f, g, h, &a, k[15] &+ w[15])
+    var t = 16
+    while t < 80 {
+      round(a, b, c, &d, e, f, g, &h, k[t + 0] &+ expand(w, 0))
+      round(h, a, b, &c, d, e, f, &g, k[t + 1] &+ expand(w, 1))
+      round(g, h, a, &b, c, d, e, &f, k[t + 2] &+ expand(w, 2))
+      round(f, g, h, &a, b, c, d, &e, k[t + 3] &+ expand(w, 3))
+      round(e, f, g, &h, a, b, c, &d, k[t + 4] &+ expand(w, 4))
+      round(d, e, f, &g, h, a, b, &c, k[t + 5] &+ expand(w, 5))
+      round(c, d, e, &f, g, h, a, &b, k[t + 6] &+ expand(w, 6))
+      round(b, c, d, &e, f, g, h, &a, k[t + 7] &+ expand(w, 7))
+      round(a, b, c, &d, e, f, g, &h, k[t + 8] &+ expand(w, 8))
+      round(h, a, b, &c, d, e, f, &g, k[t + 9] &+ expand(w, 9))
+      round(g, h, a, &b, c, d, e, &f, k[t + 10] &+ expand(w, 10))
+      round(f, g, h, &a, b, c, d, &e, k[t + 11] &+ expand(w, 11))
+      round(e, f, g, &h, a, b, c, &d, k[t + 12] &+ expand(w, 12))
+      round(d, e, f, &g, h, a, b, &c, k[t + 13] &+ expand(w, 13))
+      round(c, d, e, &f, g, h, a, &b, k[t + 14] &+ expand(w, 14))
+      round(b, c, d, &e, f, g, h, &a, k[t + 15] &+ expand(w, 15))
+      t += 16
     }
     state[0] &+= a
     state[1] &+= b
