@@ -2,8 +2,10 @@ import COSE
 import Crypto
 import Foundation
 
-private let verifier = P256.Signing.PrivateKey().publicKey
-private let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
+private enum Keys {
+  static let verifier = P256.Signing.PrivateKey().publicKey
+  static let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
+}
 
 #if FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
   @c(LLVMFuzzerTestOneInput)
@@ -29,10 +31,10 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
   roundTrip({ try COSEKeySet(decoding: $0) }, { $0.encoded })
 
   if let message = try? COSESign1(decoding: bytes) {
-    _ = try? message.verify(using: verifier, detachedPayload: Data(), requireProtectedAlgorithm: false)
+    _ = try? message.verify(using: Keys.verifier, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
   }
   if let message = try? COSEMac0(decoding: bytes) {
-    _ = try? message.verify(using: authenticator, detachedPayload: Data(), requireProtectedAlgorithm: false)
+    _ = try? message.verify(using: Keys.authenticator, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
   }
   if let key = try? COSEKey(decoding: bytes) {
     _ = try? key.p256PublicKey()
