@@ -96,6 +96,7 @@ func registerCase(_ name: String, digest: UInt64, null: Bool = true, build: @esc
   register("\(name)/verify") { try lazy.get().verify() }
   register("\(name)/bare") { try lazy.get().bare() }
   register("\(name)/parse") { try lazy.get().parse() }
+  register("\(name)/cbor") { try lazy.get().decode() }
   if null { register("\(name)/null") { try lazy.get().nullCrypto!() } }
 }
 

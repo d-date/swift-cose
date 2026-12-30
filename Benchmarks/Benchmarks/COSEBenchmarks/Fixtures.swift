@@ -36,6 +36,8 @@ struct Case: Sendable {
   var verify: @Sendable () throws -> Int
   /// Parse only.
   var parse: @Sendable () throws -> Int
+  /// swift-cbor decoding the same bytes into a tree, which is the floor of `parse`.
+  var decode: @Sendable () throws -> Int
   /// The swift-crypto call alone, on the bytes the message would give it.
   var bare: @Sendable () throws -> Int
   /// `verify` with a verifier that accepts everything, so the crypto is out of the time.
@@ -57,6 +59,16 @@ struct NullAuthenticator: COSEAuthenticator {
 }
 
 struct Refused: Error {}
+
+/// Decodes `data` with swift-cbor alone and counts the items directly under the top level.
+func topLevelItems(_ data: Data) throws -> Int {
+  switch try CBORValue(decoding: data) {
+  case .tagged(_, let content): content.arrayValue?.count ?? 0
+  case .array(let items): items.count
+  case .map(let map): map.count
+  default: 0
+  }
+}
 
 enum Fixtures {
   static let es256: Set<COSEAlgorithm> = [.es256]
@@ -102,6 +114,7 @@ enum Fixtures {
         let message = try COSESign1(decoding: wire)
         return (message.payload?.count ?? 0) + message.signature.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard let parsed = try? P256.Signing.ECDSASignature(rawRepresentation: signature),
           publicKey.isValidSignature(parsed, for: structure)
@@ -145,6 +158,7 @@ enum Fixtures {
         let message = try COSEMac0(decoding: wire)
         return message.authenticationTag.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: structure, using: key) else { throw Refused() }
         return payload.count + tag.count
@@ -186,6 +200,7 @@ enum Fixtures {
         let message = try COSESign1(decoding: wire)
         return message.signature.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard let parsed = try? P256.Signing.ECDSASignature(rawRepresentation: signature),
           publicKey.isValidSignature(parsed, for: structure)
@@ -229,6 +244,7 @@ enum Fixtures {
         let message = try COSESign1(decoding: wire)
         return (message.payload?.count ?? 0) + message.signature.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard publicKey.isValidSignature(signature, for: structure) else { throw Refused() }
         return payload.count + signature.count
@@ -271,6 +287,7 @@ enum Fixtures {
         let message = try COSESign1(decoding: wire)
         return (message.payload?.count ?? 0) + message.signature.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard publicKey.isValidSignature(signature, for: structure) else { throw Refused() }
         return payload.count + signature.count
@@ -305,6 +322,7 @@ enum Fixtures {
         let key = try COSEKey(decoding: wire)
         return key.keyID?.count ?? 0
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         let key = try P256.Signing.PublicKey(x963Representation: x963)
         return key.x963Representation.count
@@ -332,6 +350,7 @@ enum Fixtures {
       parse: {
         try COSEKeySet(decoding: wire).keys.count
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         var total = 0
         for raw in x963 { total += try P256.Signing.PublicKey(x963Representation: raw).x963Representation.count }
@@ -384,6 +403,7 @@ enum Fixtures {
         let token = try CWT(decoding: wire)
         return token.payload?.count ?? 0
       },
+      decode: { try topLevelItems(wire) },
       bare: {
         guard let parsed = try? P256.Signing.ECDSASignature(rawRepresentation: signature),
           publicKey.isValidSignature(parsed, for: structure)

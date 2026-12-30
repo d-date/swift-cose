@@ -69,7 +69,7 @@ awk -F'\t' '
       printf "%-34s %11d %6d-%-6d %9d %10d %9.1f\n", k, time[k], lo[k], hi[k], mal[k], byt[k], rss[k] / 1048576
     }
     print ""
-    printf "%-22s %10s %10s %10s | %9s %9s | %9s %9s %9s\n", "overhead (verify-bare)", "verify ns", "bare ns", "over ns", "mallocs", "bytes", "null ns", "null mal", "parse ns"
+    printf "%-22s %10s %10s %10s | %9s %9s | %9s %9s %9s %9s\n", "overhead (verify-bare)", "verify ns", "bare ns", "over ns", "mallocs", "bytes", "null ns", "null mal", "parse ns", "cbor ns"
     nw = split("1-issuerauth 2-devicemac 3-devicesignature 4a-ed25519 4b-mldsa65 5a-key 5b-keyset 6-cwt", ws, " ")
     for (w = 1; w <= nw; w++) {
       x = ws[w]
@@ -79,7 +79,7 @@ awk -F'\t' '
       ob = byt[x "/verify"] - byt[x "/bare"]
       nul = ((x "/null") in time) ? time[x "/null"] : -1
       nm = ((x "/null") in time) ? mal[x "/null"] : -1
-      printf "%-22s %10d %10d %10d | %9d %9d | %9d %9d %9d\n", x, time[x "/verify"], time[x "/bare"], ov, om, ob, nul, nm, time[x "/parse"]
+      printf "%-22s %10d %10d %10d | %9d %9d | %9d %9d %9d %9d\n", x, time[x "/verify"], time[x "/bare"], ov, om, ob, nul, nm, time[x "/parse"], ((x "/cbor") in time) ? time[x "/cbor"] : -1
       if (x ~ /^(1|2|3|6)-/) { ng += log(nul); nn++; nmal += nm }
       if (x ~ /^(1|2|3|5a|5b|6)-/) { gsum += log(ov > 100 ? ov : 100); gn++; tm += om; tb += ob; if (ov <= 100) warn = warn " " x }
     }
