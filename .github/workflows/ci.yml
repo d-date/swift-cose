@@ -1,0 +1,139 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+
+  fuzz:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    env:
+      SWIFT_BACKTRACE: enable=no
+      ASAN_OPTIONS: allocator_may_return_null=1:detect_leaks=1:handle_abort=1:symbolize=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@v1.3.0
+        with:
+          swift-version: "6.4.4"
+      - name: Build
+        run: |
+          swift build --product FuzzCOSE --sanitize fuzzer --sanitize address \
+            --scratch-path "$RUNNER_TEMP/build" -Xswiftc -DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+      - name: Fuzz
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/crashes"
+          "$RUNNER_TEMP/build/debug/FuzzCOSE" -max_total_time=60 \
+            -rss_limit_mb=2048 -timeout=10 -close_fd_mask=1 -print_final_stats=1 \
+            -artifact_prefix="$RUNNER_TEMP/crashes/" "$RUNNER_TEMP/corpus" Fuzz/Corpus/FuzzCOSE
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crashes
+          path: ${{ runner.temp }}/crashes
+          if-no-files-found: ignore
+          retention-days: 14
+
+  format:
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        run: swift format lint --strict --recursive Package.swift Sources Tests
+
+  windows:
+    timeout-minutes: 40
+    runs-on: windows-latest
+    env:
+      SWIFT_INSTALLER: ${{ github.workspace }}/../swift-installer-6.4.1-windows10.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.SWIFT_INSTALLER }}
+          key: swift-installer-6.4.1-windows10
+      - name: Install Swift 6.4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = $env:SWIFT_INSTALLER
+          if (-not (Test-Path $installer)) {
+            $url = "https://download.swift.org/swift-6.4.1-release/windows10/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE-windows10.exe"
+            Invoke-WebRequest -Uri $url -OutFile $installer
+          }
+          $process = Start-Process -FilePath $installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Swift installer failed with exit code $($process.ExitCode)" }
+          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $env:Path = "$machinePath;$userPath;$env:Path"
+          "$machinePath;$userPath" -split ';' | Where-Object { $_ -match 'Swift' } |
+            ForEach-Object { $_ | Out-File -FilePath $env:GITHUB_PATH -Append }
+          foreach ($name in 'SDKROOT', 'DEVELOPER_DIR', 'SWIFT_DRIVER_SWIFT_FRONTEND_EXEC') {
+            $value = [Environment]::GetEnvironmentVariable($name, 'Machine')
+            if (-not $value) { $value = [Environment]::GetEnvironmentVariable($name, 'User') }
+            if ($value) {
+              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append
+              Set-Item -Path "env:$name" -Value $value
+            }
+          }
+          swift --version
+      - name: Test
+        shell: pwsh
+        run: swift test
+
+  android:
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    env:
+      SWIFT_ANDROID_SDK_URL: https://download.swift.org/swift-6.4.1-release/android-sdk/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE_android.artifactbundle.tar.gz
+      SWIFT_ANDROID_SDK_CHECKSUM: a356b79f8f1daa6ae3a66f4c556966ca20c0208b3659805cf30a83a0a31d6772
+      SWIFT_ANDROID_SDK_ID: swift-6.4.1-RELEASE_android
+      ANDROID_NDK_HOME: /home/runner/android-ndk-r30
+      ANDROID_NDK_ROOT: /home/runner/android-ndk-r30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: toolchains
+        with:
+          path: |
+            ~/.local/share/swiftly
+            ~/.config/swiftpm/swift-sdks
+            ~/.swiftpm/swift-sdks
+            ${{ env.ANDROID_NDK_HOME }}
+          key: android-toolchains-swift-6.4.1-ndk-r30-v1
+      - name: Install Swift, Swift Android SDK and NDK
+        if: steps.toolchains.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz" -o "$RUNNER_TEMP/swiftly.tar.gz"
+          tar -xzf "$RUNNER_TEMP/swiftly.tar.gz" -C "$RUNNER_TEMP"
+          sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev > /dev/null
+          "$RUNNER_TEMP/swiftly" init --quiet-shell-followup --assume-yes --skip-install
+          "$HOME/.local/share/swiftly/bin/swiftly" install 6.4.1
+          "$HOME/.local/share/swiftly/bin/swift" sdk install "$SWIFT_ANDROID_SDK_URL" --checksum "$SWIFT_ANDROID_SDK_CHECKSUM"
+          curl -fSL https://dl.google.com/android/repository/android-ndk-r30-Linux.zip -o "$RUNNER_TEMP/ndk.zip"
+          unzip -qo "$RUNNER_TEMP/ndk.zip" -d "$(dirname "$ANDROID_NDK_HOME")"
+      - name: Set up paths
+        run: echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+      - name: Cross-build tests for aarch64
+        run: swift build --build-tests --swift-sdk "$SWIFT_ANDROID_SDK_ID" --triple aarch64-unknown-linux-android28

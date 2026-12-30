@@ -1,0 +1,30 @@
+// swift-tools-version: 6.4
+import PackageDescription
+
+let package = Package(
+  name: "swift-cose",
+  platforms: [
+    .iOS(.v16),
+    .macOS(.v13),
+    .tvOS(.v16),
+    .watchOS(.v9),
+    .visionOS(.v1),
+  ],
+  products: [
+    .library(name: "COSE", targets: ["COSE"])
+  ],
+  dependencies: [
+    .package(url: "https://github.com/d-date/swift-cbor.git", revision: "a06d28fa89638ca933842dd624d707c09d4656f1"),
+    .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
+  ],
+  targets: [
+    .target(
+      name: "COSE",
+      dependencies: [
+        .product(name: "CBOR", package: "swift-cbor"),
+        .product(name: "Crypto", package: "swift-crypto"),
+      ]
+    ),
+    .testTarget(name: "COSETests", dependencies: ["COSE"]),
+  ]
+)
