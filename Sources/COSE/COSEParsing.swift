@@ -53,6 +53,13 @@ enum COSEParsing {
     }
   }
 
+  /// The `alg` of `headers`, which must be in `allowed` when that is not `nil`.
+  static func algorithm(of headers: COSEHeaders, requireProtected: Bool, allowed: Set<COSEAlgorithm>?) throws(COSEError) -> COSEAlgorithm {
+    let algorithm = try headers.algorithm(requireProtected: requireProtected)
+    if let allowed, !allowed.contains(algorithm) { throw .unsupportedAlgorithm(algorithm) }
+    return algorithm
+  }
+
   /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already there.
   /// An `alg` the caller put in `unprotected` is refused unless `requireProtectedAlgorithm` is `false`.
   static func headers(

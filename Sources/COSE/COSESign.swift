@@ -91,13 +91,14 @@ public struct COSESign: Hashable, Sendable {
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     let message = try toBeSigned(forSignatureAt: index, externalAAD: externalAAD, detachedPayload: detachedPayload)
     let signature = signatures[index]
     try headers.requireUnderstood(understoodCriticalLabels)
     try signature.headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try signature.headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: signature.headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     guard try verifier.isValidSignature(signature.signature, over: message, algorithm: algorithm) else { throw .invalidSignature }
   }
 

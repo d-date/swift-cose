@@ -423,3 +423,44 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(try COSEKey(ed).ed25519PrivateKey().rawRepresentation == ed.rawRepresentation)
   }
 }
+
+@Suite struct AllowedAlgorithmsTests {
+  private let payload = Data([1, 2, 3])
+  private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
+
+  private struct AcceptsAnything: COSEVerifier, COSEAuthenticator {
+    func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool { true }
+    func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data { Data() }
+    func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool { true }
+  }
+
+  @Test func signatureAlgorithmOutsideTheSetIsRefusedBeforeAnyCrypto() throws {
+    let key = P256.Signing.PrivateKey()
+    let sign1 = try COSESign1.sign(payload: payload, using: key)
+    try sign1.verify(using: key.publicKey, allowedAlgorithms: [.es256, .es384])
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) { try sign1.verify(using: AcceptsAnything(), allowedAlgorithms: [.es384]) }
+    let sign = try COSESign.sign(payload: payload, signers: [.init(key)])
+    try sign.verifySignature(at: 0, using: key.publicKey, allowedAlgorithms: [.es256])
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try sign.verifySignature(at: 0, using: AcceptsAnything(), allowedAlgorithms: [.es384])
+    }
+  }
+
+  @Test func macDowngradeIsRefused() throws {
+    let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: mac)
+    try short.verify(using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) {
+      try short.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
+    }
+    let full = try COSEMac.authenticate(
+      payload: payload,
+      algorithm: .hmacSHA256,
+      recipients: [COSERecipient(headers: try COSEHeaders(), ciphertext: Data())],
+      using: mac
+    )
+    try full.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try full.verify(using: AcceptsAnything(), allowedAlgorithms: [.hmacSHA512]) }
+    let mac0 = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try mac0.verify(using: AcceptsAnything(), allowedAlgorithms: []) }
+  }
+}

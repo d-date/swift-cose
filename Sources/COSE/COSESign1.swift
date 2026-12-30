@@ -55,16 +55,19 @@ public struct COSESign1: Hashable, Sendable {
   ///
   /// - Parameters:
   ///   - requireProtectedAlgorithm: whether `alg` must be in the protected bucket.
+  ///   - allowedAlgorithms: when not `nil`, the only `alg` values accepted; any other throws
+  ///     ``COSEError/unsupportedAlgorithm(_:)`` before the verifier runs.
   ///   - understoodCriticalLabels: the `crit` labels the caller handles; any other fails.
   public func verify(
     using verifier: some COSEVerifier,
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeSigned(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try verifier.isValidSignature(signature, over: message, algorithm: algorithm) else { throw .invalidSignature }
   }

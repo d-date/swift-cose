@@ -97,10 +97,11 @@ public struct COSEMac0: Hashable, Sendable {
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
   }
@@ -129,7 +130,7 @@ public struct COSEMac0: Hashable, Sendable {
 
 /// COSE_Mac (RFC 9052 §6.1), `[protected, unprotected, payload, tag, [+ COSE_recipient]]`.
 ///
-/// ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:understoodCriticalLabels:)``
+/// ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
 /// checks the tag against a key the caller already holds, as with direct keys;
 /// recovering that key from the recipients is the caller's job.
 public struct COSEMac: Hashable, Sendable {
@@ -187,10 +188,11 @@ public struct COSEMac: Hashable, Sendable {
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
   }
