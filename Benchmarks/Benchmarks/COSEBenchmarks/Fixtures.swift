@@ -369,7 +369,7 @@ enum Fixtures {
     let bad = flipLast(wire)
     let now = Date(timeIntervalSince1970: 1_444_000_000)
     let allowed = es256
-    let expected = claims.encoded.count
+    let expected = claims.map.count
     return Case(
       verify: {
         let token = try CWT(decoding: wire)
@@ -378,7 +378,7 @@ enum Fixtures {
           options: CWT.VerificationOptions(allowedAlgorithms: allowed),
           at: now
         )
-        return claims.encoded.count
+        return claims.map.count
       },
       parse: {
         let token = try CWT(decoding: wire)
@@ -397,7 +397,7 @@ enum Fixtures {
           options: CWT.VerificationOptions(allowedAlgorithms: allowed),
           at: now
         )
-        return claims.encoded.count
+        return claims.map.count
       },
       tampered: {
         let token = try CWT(decoding: bad)
