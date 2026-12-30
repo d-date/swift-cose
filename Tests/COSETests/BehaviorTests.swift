@@ -464,3 +464,76 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try mac0.verify(using: AcceptsAnything(), allowedAlgorithms: []) }
   }
 }
+
+@Suite struct KeyRestrictionTests {
+  private let payload = Data([1, 2, 3])
+  private let key = P256.Signing.PrivateKey()
+
+  @Test func aKeyAlgorithmLimitsTheVerifier() throws {
+    let message = try COSESign1.sign(payload: payload, using: key)
+    try message.verify(using: COSEKey(key.publicKey, algorithm: .es256).verifier())
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try message.verify(using: COSEKey(key.publicKey, algorithm: .esp384).verifier())
+    }
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try message.verify(using: COSEKey(key.publicKey, algorithm: .esp256).verifier())
+    }
+  }
+
+  @Test func aKeyAlgorithmLimitsTheSigner() throws {
+    let plain = try COSESign1.sign(payload: payload, using: COSEKey(key, algorithm: .es256).signer())
+    #expect(try plain.headers.algorithm() == .es256)
+    let fullySpecified = try COSESign1.sign(payload: payload, using: COSEKey(key, algorithm: .esp256).signer())
+    #expect(try fullySpecified.headers.algorithm() == .esp256)
+    try fullySpecified.verify(using: COSEKey(key.publicKey, algorithm: .esp256).verifier())
+    #expect(throws: COSEError.self) { try COSEKey(key, algorithm: .es384).signer() }
+  }
+
+  @Test func keyOperationsLimitVerifierAndSigner() throws {
+    let signOnly = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(key.publicKey.rawRepresentation.prefix(32)),
+      y: .coordinate(Data(key.publicKey.rawRepresentation.suffix(32))),
+      d: key.rawRepresentation,
+      keyOperations: [.sign]
+    )
+    #expect(throws: COSEError.self) { try signOnly.verifier() }
+    _ = try signOnly.signer()
+    let verifyOnly = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(key.publicKey.rawRepresentation.prefix(32)),
+      y: .coordinate(Data(key.publicKey.rawRepresentation.suffix(32))),
+      d: key.rawRepresentation,
+      keyOperations: [.verify]
+    )
+    #expect(throws: COSEError.self) { try verifyOnly.signer() }
+    _ = try verifyOnly.verifier()
+    let ed = try COSEKey(Curve25519.Signing.PrivateKey(), algorithm: .eddsa)
+    _ = try ed.signer()
+  }
+
+  @Test func keyOperationsAndAlgorithmLimitTheAuthenticator() throws {
+    let raw = SymmetricKey(data: Data(repeating: 9, count: 32))
+    let message = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: raw)
+    let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: raw)
+
+    let both = try COSEKey.symmetric(raw, algorithm: .hmacSHA256, keyOperations: [.macCreate, .macVerify])
+    try message.verify(using: both.authenticator())
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try short.verify(using: both.authenticator()) }
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA512)) {
+      try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA512, using: both.authenticator())
+    }
+
+    let createOnly = try COSEKey.symmetric(raw, keyOperations: [.macCreate])
+    _ = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: createOnly.authenticator())
+    #expect(throws: COSEError.self) { try message.verify(using: createOnly.authenticator()) }
+
+    let verifyOnly = try COSEKey.symmetric(raw, keyOperations: [.macVerify])
+    try message.verify(using: verifyOnly.authenticator())
+    #expect(throws: COSEError.self) { try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: verifyOnly.authenticator()) }
+
+    let unrestricted = try COSEKey.symmetric(raw)
+    try short.verify(using: unrestricted.authenticator())
+    #expect(throws: COSEError.self) { try COSEKey(key.publicKey).authenticator() }
+  }
+}

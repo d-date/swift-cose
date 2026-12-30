@@ -291,28 +291,39 @@ public struct COSEKey: Hashable, Sendable {
     return SymmetricKey(data: k)
   }
 
-  /// The public key of an EC2 or Ed25519 key, as a verifier.
+  /// The public key as a verifier. A key with `alg` verifies only that algorithm, and one
+  /// with `key_ops` needs `verify` in it.
   public func verifier() throws(COSEError) -> any COSEVerifier {
+    try requireOperation(.verify)
+    let base: any COSEVerifier
     switch (keyType, curve) {
-    case (.ec2, .p256): try p256PublicKey()
-    case (.ec2, .p384): try p384PublicKey()
-    case (.ec2, .p521): try p521PublicKey()
-    case (.okp, .ed25519): try ed25519PublicKey()
-    case (.akp, _): try akpVerifier()
+    case (.ec2, .p256): base = try p256PublicKey()
+    case (.ec2, .p384): base = try p384PublicKey()
+    case (.ec2, .p521): base = try p521PublicKey()
+    case (.okp, .ed25519): base = try ed25519PublicKey()
+    case (.akp, _): base = try akpVerifier()
     default: throw .invalidKey("No verifier for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
+    guard let algorithm else { return base }
+    return AlgorithmRestrictedVerifier(base: base, allowed: algorithm)
   }
 
-  /// The private key of an EC2 or Ed25519 key, as a signer.
+  /// The private key as a signer. A key with `alg` signs with that algorithm, which must fit the
+  /// key, and one with `key_ops` needs `sign` in it.
   public func signer() throws(COSEError) -> any COSESigner {
+    try requireOperation(.sign)
+    let base: any COSESigner
     switch (keyType, curve) {
-    case (.ec2, .p256): try p256PrivateKey()
-    case (.ec2, .p384): try p384PrivateKey()
-    case (.ec2, .p521): try p521PrivateKey()
-    case (.okp, .ed25519): try ed25519PrivateKey()
-    case (.akp, _): try akpSigner()
+    case (.ec2, .p256): base = try p256PrivateKey()
+    case (.ec2, .p384): base = try p384PrivateKey()
+    case (.ec2, .p521): base = try p521PrivateKey()
+    case (.okp, .ed25519): base = try ed25519PrivateKey()
+    case (.akp, _): base = try akpSigner()
     default: throw .invalidKey("No signer for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
+    guard let algorithm, algorithm != base.algorithm else { return base }
+    guard curveAlgorithms.contains(algorithm) else { throw .invalidKey("alg \(algorithm) does not fit this key") }
+    return KeyDeclaredSigner(base: base, algorithm: algorithm)
   }
 
   private static func key<K>(_ make: () throws -> K) throws(COSEError) -> K {
