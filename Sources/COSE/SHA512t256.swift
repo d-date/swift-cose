@@ -34,40 +34,67 @@ enum SHA512t256 {
   /// The digest of `input`: 32 bytes.
   static func hash(_ input: UnsafeRawBufferPointer) -> [UInt8] {
     // 8 state words, 80 schedule words and a 256-byte tail block pair, all on the stack.
-    withUnsafeTemporaryAllocation(of: UInt64.self, capacity: 8 + 80 + 32) { scratch in
-      let words = scratch.baseAddress!
-      let state = words
-      let schedule = words + 8
-      let tail = UnsafeMutableRawPointer(words + 88)
-      for i in 0..<8 { state[i] = initialState[i] }
+    roundConstants.withUnsafeBufferPointer { constants in
+      withUnsafeTemporaryAllocation(of: UInt64.self, capacity: 8 + 80 + 32) { scratch in
+        let k = constants.baseAddress!
+        let words = scratch.baseAddress!
+        let state = words
+        let schedule = words + 8
+        let tail = UnsafeMutableRawPointer(words + 88)
+        for i in 0..<8 { state[i] = initialState[i] }
 
-      let full = input.count & ~127
-      var offset = 0
-      while offset < full {
-        compress(state, schedule, input.baseAddress! + offset)
-        offset += 128
+        let full = input.count & ~127
+        var offset = 0
+        while offset < full {
+          compress(state, schedule, k, input.baseAddress! + offset)
+          offset += 128
+        }
+
+        let remainder = input.count - full
+        tail.initializeMemory(as: UInt8.self, repeating: 0, count: 256)
+        if remainder > 0 { tail.copyMemory(from: input.baseAddress! + full, byteCount: remainder) }
+        tail.storeBytes(of: 0x80, toByteOffset: remainder, as: UInt8.self)
+        let blocks = remainder < 112 ? 1 : 2
+        tail.storeBytes(of: (UInt64(input.count) &<< 3).bigEndian, toByteOffset: blocks * 128 - 8, as: UInt64.self)
+        for block in 0..<blocks { compress(state, schedule, k, UnsafeRawPointer(tail) + block * 128) }
+
+        var out = [UInt8](repeating: 0, count: outputLength)
+        for i in 0..<outputLength {
+          out[i] = UInt8(truncatingIfNeeded: state[i >> 3] >> UInt64(56 - 8 * (i & 7)))
+        }
+        return out
       }
-
-      let remainder = input.count - full
-      tail.initializeMemory(as: UInt8.self, repeating: 0, count: 256)
-      if remainder > 0 { tail.copyMemory(from: input.baseAddress! + full, byteCount: remainder) }
-      tail.storeBytes(of: 0x80, toByteOffset: remainder, as: UInt8.self)
-      let blocks = remainder < 112 ? 1 : 2
-      tail.storeBytes(of: (UInt64(input.count) &<< 3).bigEndian, toByteOffset: blocks * 128 - 8, as: UInt64.self)
-      for block in 0..<blocks { compress(state, schedule, UnsafeRawPointer(tail) + block * 128) }
-
-      var out = [UInt8](repeating: 0, count: outputLength)
-      for i in 0..<outputLength {
-        out[i] = UInt8(truncatingIfNeeded: state[i >> 3] >> UInt64(56 - 8 * (i & 7)))
-      }
-      return out
     }
   }
 
   @inline(__always)
   private static func rotr(_ x: UInt64, _ n: UInt64) -> UInt64 { x &>> n | x &<< (64 - n) }
 
-  private static func compress(_ state: UnsafeMutablePointer<UInt64>, _ w: UnsafeMutablePointer<UInt64>, _ block: UnsafeRawPointer) {
+  /// One round on the working variables, written for the names to rotate by position so that
+  /// the eight-round body below needs no register moves.
+  @inline(__always)
+  private static func round(
+    _ a: UInt64,
+    _ b: UInt64,
+    _ c: UInt64,
+    _ d: inout UInt64,
+    _ e: UInt64,
+    _ f: UInt64,
+    _ g: UInt64,
+    _ h: inout UInt64,
+    _ kw: UInt64
+  ) {
+    let t1 = h &+ (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) &+ (g ^ (e & (f ^ g))) &+ kw
+    d = d &+ t1
+    h = t1 &+ (rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) &+ ((a & b) | (c & (a | b)))
+  }
+
+  private static func compress(
+    _ state: UnsafeMutablePointer<UInt64>,
+    _ w: UnsafeMutablePointer<UInt64>,
+    _ k: UnsafePointer<UInt64>,
+    _ block: UnsafeRawPointer
+  ) {
     for i in 0..<16 {
       w[i] = UInt64(bigEndian: block.loadUnaligned(fromByteOffset: i * 8, as: UInt64.self))
     }
@@ -86,19 +113,17 @@ enum SHA512t256 {
     var f = state[5]
     var g = state[6]
     var h = state[7]
-    roundConstants.withUnsafeBufferPointer { k in
-      for i in 0..<80 {
-        let t1 = h &+ (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) &+ ((e & f) ^ (~e & g)) &+ k[i] &+ w[i]
-        let t2 = (rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) &+ ((a & b) ^ (a & c) ^ (b & c))
-        h = g
-        g = f
-        f = e
-        e = d &+ t1
-        d = c
-        c = b
-        b = a
-        a = t1 &+ t2
-      }
+    var i = 0
+    while i < 80 {
+      round(a, b, c, &d, e, f, g, &h, k[i] &+ w[i])
+      round(h, a, b, &c, d, e, f, &g, k[i + 1] &+ w[i + 1])
+      round(g, h, a, &b, c, d, e, &f, k[i + 2] &+ w[i + 2])
+      round(f, g, h, &a, b, c, d, &e, k[i + 3] &+ w[i + 3])
+      round(e, f, g, &h, a, b, c, &d, k[i + 4] &+ w[i + 4])
+      round(d, e, f, &g, h, a, b, &c, k[i + 5] &+ w[i + 5])
+      round(c, d, e, &f, g, h, a, &b, k[i + 6] &+ w[i + 6])
+      round(b, c, d, &e, f, g, h, &a, k[i + 7] &+ w[i + 7])
+      i += 8
     }
     state[0] &+= a
     state[1] &+= b
