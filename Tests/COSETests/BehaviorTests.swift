@@ -240,6 +240,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 }
 
 @Suite struct KeyTests {
+  @Test func keyParameterLabelsMustBeIntegersThatFitOrText() throws {
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .unsigned(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .negative(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .bytes(Data()): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([2: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 2: 7])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 3: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 4: .array([])])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 5: 7])) }
+    #expect(try COSEKey(.map([1: 2, .unsigned(UInt64(Int64.max)): 0, .negative(UInt64(Int64.max)): 0, "x": 0])).keyType == .ec2)
+  }
+
   @Test func ecKeysRoundTrip() throws {
     let p256 = P256.Signing.PrivateKey()
     let p384 = P384.Signing.PrivateKey()

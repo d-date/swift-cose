@@ -70,20 +70,44 @@ public struct COSEKey: Hashable, Sendable {
   public let parameters: CBORMap
 
   public init(parameters: CBORMap) throws(COSEError) {
-    for entry in parameters where COSELabel(cbor: entry.key) == nil {
-      throw .invalidFormat("Key parameter labels must be integers or text strings")
+    var typeIndex: Int?
+    var idIndex: Int?
+    var algorithmIndex: Int?
+    var operationsIndex: Int?
+    var baseIVIndex: Int?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(let label):
+        guard label <= UInt64(Int64.max) else { throw .invalidFormat("Key parameter labels must be integers or text strings") }
+        switch label {
+        case 1: typeIndex = index
+        case 2: idIndex = index
+        case 3: algorithmIndex = index
+        case 4: operationsIndex = index
+        case 5: baseIVIndex = index
+        default: break
+        }
+      case .negative(let magnitude) where magnitude <= UInt64(Int64.max):
+        break
+      case .negative: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      case .text: break
+      default: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      }
     }
-    guard let type = parameters[Self.keyTypeLabel.cborValue], COSEKeyType(cbor: type) != nil else {
+    guard let typeIndex, COSEKeyType(cbor: entries[typeIndex].value) != nil else {
       throw .invalidFormat("A COSE_Key needs a kty that is an integer or a text string")
     }
-    if let id = parameters[Self.keyIDLabel.cborValue], id.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
-    if let alg = parameters[Self.algorithmLabel.cborValue], COSEAlgorithm(cbor: alg) == nil { throw .invalidFormat("alg must be an integer or a text string") }
-    if let operations = parameters[Self.keyOperationsLabel.cborValue] {
-      guard let list = operations.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
+    if let idIndex, entries[idIndex].value.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
+    if let algorithmIndex, COSEAlgorithm(cbor: entries[algorithmIndex].value) == nil {
+      throw .invalidFormat("alg must be an integer or a text string")
+    }
+    if let operationsIndex {
+      guard let list = entries[operationsIndex].value.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
         throw .invalidFormat("key_ops must be a non-empty array of integers or text strings")
       }
     }
-    if let iv = parameters[Self.baseIVLabel.cborValue], iv.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
+    if let baseIVIndex, entries[baseIVIndex].value.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
     self.parameters = parameters
   }
 
