@@ -382,3 +382,44 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     COSERecipient(headers: try! COSEHeaders(), ciphertext: Data())
   }
 }
+
+@Suite struct PrivateKeyConsistencyTests {
+  private func ec2(_ curve: COSECurve, publicKey: Data, d: Data) throws -> COSEKey {
+    let size = publicKey.count / 2
+    return try .ec2(curve: curve, x: Data(publicKey.prefix(size)), y: .coordinate(Data(publicKey.suffix(size))), d: d)
+  }
+
+  @Test func privateKeysMustMatchTheirPublicCoordinates() throws {
+    let p256 = P256.Signing.PrivateKey()
+    let mismatched256 = try ec2(.p256, publicKey: P256.Signing.PrivateKey().publicKey.rawRepresentation, d: p256.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched256.p256PrivateKey() }
+    #expect(throws: COSEError.self) { try mismatched256.signer() }
+
+    let p384 = P384.Signing.PrivateKey()
+    let mismatched384 = try ec2(.p384, publicKey: P384.Signing.PrivateKey().publicKey.rawRepresentation, d: p384.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched384.p384PrivateKey() }
+
+    let p521 = P521.Signing.PrivateKey()
+    let mismatched521 = try ec2(.p521, publicKey: P521.Signing.PrivateKey().publicKey.rawRepresentation, d: p521.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched521.p521PrivateKey() }
+
+    let ed = Curve25519.Signing.PrivateKey()
+    let mismatchedEd = try COSEKey.okp(curve: .ed25519, x: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation, d: ed.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatchedEd.ed25519PrivateKey() }
+    #expect(throws: COSEError.self) { try mismatchedEd.signer() }
+  }
+
+  @Test func matchingKeysStillWork() throws {
+    let p256 = P256.Signing.PrivateKey()
+    #expect(try COSEKey(p256).p256PrivateKey().rawRepresentation == p256.rawRepresentation)
+    let compressed = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(p256.publicKey.rawRepresentation.prefix(32)),
+      y: .isOdd(p256.publicKey.rawRepresentation.last! & 1 == 1),
+      d: p256.rawRepresentation
+    )
+    #expect(try compressed.p256PrivateKey().rawRepresentation == p256.rawRepresentation)
+    let ed = Curve25519.Signing.PrivateKey()
+    #expect(try COSEKey(ed).ed25519PrivateKey().rawRepresentation == ed.rawRepresentation)
+  }
+}

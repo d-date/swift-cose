@@ -245,17 +245,29 @@ public struct COSEKey: Hashable, Sendable {
 
   public func p256PrivateKey() throws(COSEError) -> P256.Signing.PrivateKey {
     let d = try privateScalar(.p256, size: 32)
-    return try Self.key { try P256.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P256.Signing.PrivateKey(rawRepresentation: d) }
+    if self[Self.xLabel] != nil, try p256PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
+      throw .invalidKey("d does not match x and y")
+    }
+    return key
   }
 
   public func p384PrivateKey() throws(COSEError) -> P384.Signing.PrivateKey {
     let d = try privateScalar(.p384, size: 48)
-    return try Self.key { try P384.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P384.Signing.PrivateKey(rawRepresentation: d) }
+    if self[Self.xLabel] != nil, try p384PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
+      throw .invalidKey("d does not match x and y")
+    }
+    return key
   }
 
   public func p521PrivateKey() throws(COSEError) -> P521.Signing.PrivateKey {
     let d = try privateScalar(.p521, size: 66)
-    return try Self.key { try P521.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P521.Signing.PrivateKey(rawRepresentation: d) }
+    if self[Self.xLabel] != nil, try p521PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
+      throw .invalidKey("d does not match x and y")
+    }
+    return key
   }
 
   public func ed25519PublicKey() throws(COSEError) -> Curve25519.Signing.PublicKey {
@@ -265,7 +277,11 @@ public struct COSEKey: Hashable, Sendable {
 
   public func ed25519PrivateKey() throws(COSEError) -> Curve25519.Signing.PrivateKey {
     let d = try okpValue(Self.dLabel)
-    return try Self.key { try Curve25519.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try Curve25519.Signing.PrivateKey(rawRepresentation: d) }
+    if self[Self.xLabel] != nil, try okpValue(Self.xLabel) != key.publicKey.rawRepresentation {
+      throw .invalidKey("d does not match x")
+    }
+    return key
   }
 
   public func symmetricKey() throws(COSEError) -> SymmetricKey {
