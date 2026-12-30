@@ -328,6 +328,10 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let offCurve = try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 32)))
     #expect(throws: COSEError.self) { try offCurve.p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p384PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.okp(curve: .ed25519, x: Data(count: 32)).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 31))).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(Data(count: 32)), -3: 1]).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -3: .bool(true)]).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p256PrivateKey() }
   }
 

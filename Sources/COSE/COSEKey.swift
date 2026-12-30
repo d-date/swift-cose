@@ -368,12 +368,26 @@ public struct COSEKey: Hashable, Sendable {
     size: Int,
     _ make: (UnsafeRawBufferPointer, _ compressed: Bool) throws -> Key
   ) throws(COSEError) -> Key {
-    guard keyType == .ec2, self.curve == curve, let x = self[Self.xLabel]?.bytesValue, x.count == size else {
+    var type: CBORValue?
+    var curveValue: CBORValue?
+    var xValue: CBORValue?
+    var yValue: CBORValue?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(1): type = entries[index].value
+      case .negative(0): curveValue = entries[index].value
+      case .negative(1): xValue = entries[index].value
+      case .negative(2): yValue = entries[index].value
+      default: break
+      }
+    }
+    guard type == COSEKeyType.ec2.cborValue, curveValue == curve.cborValue, case .bytes(let x)? = xValue, x.count == size else {
       throw .invalidKey("Not an EC2 key on \(curve) with a \(size)-byte x")
     }
     let y: Data?
     let prefix: UInt8
-    switch self[Self.yLabel] {
+    switch yValue {
     case .bytes(let value)? where value.count == size:
       y = value
       prefix = 0x04
