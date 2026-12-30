@@ -41,11 +41,14 @@ public struct COSEAlgorithm: COSEIdentifier {
     case -51: "ESP384"
     case -52: "ESP512"
     case -19: "Ed25519"
+    case -48: "ML-DSA-44"
+    case -49: "ML-DSA-65"
+    case -50: "ML-DSA-87"
     case 4: "HMAC 256/64"
     case 5: "HMAC 256/256"
     case 6: "HMAC 384/384"
     case 7: "HMAC 512/512"
-    default: cborValue.textValue.map { "\"\($0)\"" } ?? String(int64Value ?? 0)
+    default: cborValue.textValue.map { "\"\($0)\"" } ?? int64Value.map { String($0) } ?? "\(cborValue)"
     }
   }
 }

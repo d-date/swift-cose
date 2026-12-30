@@ -537,3 +537,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.self) { try COSEKey(key.publicKey).authenticator() }
   }
 }
+
+@Suite struct DescriptionTests {
+  @Test func aValueThatIsNeitherIntegerNorTextPrintsItself() {
+    let value = CBORValue.bytes(Data([1, 2]))
+    let identifier = COSEAlgorithm(uncheckedCBORValue: value)
+    #expect(identifier.description == "\(value)")
+    #expect(identifier.description != "0")
+  }
+
+  @Test func mlDSANamesAreKnown() {
+    #expect(COSEAlgorithm.mldsa44.description == "ML-DSA-44")
+    #expect(COSEAlgorithm.mldsa65.description == "ML-DSA-65")
+    #expect(COSEAlgorithm.mldsa87.description == "ML-DSA-87")
+  }
+}

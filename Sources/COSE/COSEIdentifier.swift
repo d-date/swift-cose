@@ -41,7 +41,7 @@ extension COSEIdentifier {
   public var description: String {
     switch cborValue {
     case .text(let text): "\"\(text)\""
-    default: String(int64Value ?? 0)
+    default: int64Value.map { String($0) } ?? "\(cborValue)"
     }
   }
 }
