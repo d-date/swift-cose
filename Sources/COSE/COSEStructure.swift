@@ -78,8 +78,8 @@ public enum COSEStructure {
       return data
     }
 
-    static func headSize(_ argument: Int) -> Int {
-      switch argument {
+    static func headSize(_ count: Int) -> Int {
+      switch UInt64(count) {
       case ..<24: 1
       case ...0xFF: 2
       case ...0xFFFF: 3
