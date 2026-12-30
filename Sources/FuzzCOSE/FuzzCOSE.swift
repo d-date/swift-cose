@@ -36,6 +36,23 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
   if let message = try? COSEMac0(decoding: bytes) {
     _ = try? message.verify(using: Keys.authenticator, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
   }
+  func readX509(_ headers: COSEHeaders) {
+    let certificates = (try? headers.x5chain()) ?? (try? headers.x5bag()) ?? nil
+    if let thumbprint = (try? headers.x5t()) ?? nil {
+      for certificate in certificates ?? [] { _ = try? thumbprint.matches(certificate: certificate) }
+    }
+    _ = try? headers.x5u()
+  }
+
+  if let message = try? COSESign1(decoding: bytes) { readX509(message.headers) }
+  if let message = try? COSESign(decoding: bytes) {
+    readX509(message.headers)
+    for signature in message.signatures { readX509(signature.headers) }
+  }
+  for algorithm: COSEAlgorithm in [.sha1, .sha256Truncated64, .sha256, .sha512Truncated256, .shake128, .sha384, .sha512, .shake256] {
+    precondition((try? algorithm.digest(of: bytes))?.count == algorithm.digestLength)
+  }
+
   if let key = try? COSEKey(decoding: bytes) {
     _ = try? key.p256PublicKey()
     _ = try? key.p384PublicKey()
