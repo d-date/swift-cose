@@ -14,6 +14,21 @@ import Testing
     #expect(read.signedProtectedBytes.isEmpty)
   }
 
+  @Test func smallIntegerProtectedMapsReadLikeAnyOther() throws {
+    for text in ["A10126", "A20126", "A2012604 05".replacingOccurrences(of: " ", with: ""), "A2011805 0126", "A1011826", "A1011818", "A1013818", "A1"] {
+      let bytes = hex(text)
+      let viaPackage = Result { try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap()).protected }
+      let viaDecoder = Result { try CBORValue(decoding: bytes).mapValue }
+      switch (viaPackage, viaDecoder) {
+      case (.success(let a), .success(let b?)): #expect(a == b && a.entries == b.entries, "\(text)")
+      case (.failure, .success(nil)), (.failure, .failure): break
+      default: Issue.record("\(text) read differently")
+      }
+    }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A201260126"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A10126FF"), unprotected: CBORMap()) }
+  }
+
   @Test func protectedBytesAreKeptAsReceived() throws {
     let bytes = hex("A101 FB3FF0000000000000".replacingOccurrences(of: " ", with: ""))
     let headers = try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap())
