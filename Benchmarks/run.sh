@@ -6,6 +6,7 @@
 #   ./run.sh                   all benchmarks, REPEAT=3 sweeps, median of the sweeps
 #   ./run.sh '^(1|2)-'         only benchmarks whose name matches this regex
 #   REPEAT=5 ./run.sh
+#   SAMPLES=/path/to/samples.tsv ./run.sh   only summarize a samples file
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -14,6 +15,10 @@ repeat="${REPEAT:-3}"
 out="${OUT:-$(mktemp -d)}"
 mkdir -p "$out"
 
+if [ -n "${SAMPLES:-}" ]; then
+  # Summarize samples gathered earlier, for example by several runs of two builds taken in turn.
+  out=$(dirname "$SAMPLES")
+else
 names=$(swift package benchmark list 2>/dev/null | grep -E '^[0-9]+[ab]?-[A-Za-z0-9-]+/[a-z0-9-]+$' | grep -E "$pattern")
 
 : >"$out/samples.tsv"
@@ -45,6 +50,8 @@ for sweep in $(seq "$repeat"); do
     ' "$out/Current_run.influx.csv" >>"$out/samples.tsv"
   done
 done
+
+fi
 
 awk -F'\t' '
   function median(a, n,   i, j, t) {
