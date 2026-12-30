@@ -319,3 +319,27 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.self) { try COSEKeySet(decoding: a.encoded) }
   }
 }
+
+@Suite struct DecodingOptionsTests {
+  private let strict = CBORDecodingOptions(allowsIndefiniteLength: false)
+  private let indefiniteProtected = "44BF0126FF"
+
+  @Test func optionsReachTheProtectedHeader() throws {
+    let sign1 = hex("84" + indefiniteProtected + "A0F640")
+    let mac0 = hex("84" + indefiniteProtected + "A0F640")
+    let encrypt0 = hex("83" + indefiniteProtected + "A0F6")
+    let sign = hex("84" + "40A0F6" + "81" + "83" + indefiniteProtected + "A040")
+    let mac = hex("85" + "40A0F640" + "81" + "83" + indefiniteProtected + "A0F6")
+    let encrypt = hex("84" + "40A0F6" + "81" + "83" + indefiniteProtected + "A0F6")
+    _ = try COSESign1(decoding: sign1)
+    #expect(throws: COSEError.self) { try COSESign1(decoding: sign1, options: strict) }
+    #expect(throws: COSEError.self) { try COSEMac0(decoding: mac0, options: strict) }
+    #expect(throws: COSEError.self) { try COSEEncrypt0(decoding: encrypt0, options: strict) }
+    #expect(throws: COSEError.self) { try COSESign(decoding: sign, options: strict) }
+    #expect(throws: COSEError.self) { try COSEMac(decoding: mac, options: strict) }
+    #expect(throws: COSEError.self) { try COSEEncrypt(decoding: encrypt, options: strict) }
+    _ = try COSESign(decoding: sign)
+    _ = try COSEMac(decoding: mac)
+    _ = try COSEEncrypt(decoding: encrypt)
+  }
+}

@@ -21,10 +21,11 @@ public struct COSEHeaders: Hashable, Sendable {
   public let unprotected: CBORMap
 
   /// Reads headers as they came off the wire.
-  public init(protectedBytes: Data, unprotected: CBORMap) throws(COSEError) {
+  /// `options` bound the decoding of the protected map as they bound the message around it.
+  public init(protectedBytes: Data, unprotected: CBORMap, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     var protected = CBORMap()
     if !protectedBytes.isEmpty {
-      guard let map = try decodeCBOR(protectedBytes).mapValue else {
+      guard let map = try decodeCBOR(protectedBytes, options: options).mapValue else {
         throw .invalidFormat("The protected header must wrap a map")
       }
       protected = map
@@ -89,14 +90,14 @@ public struct COSEHeaders: Hashable, Sendable {
   /// `[protected, unprotected]` as they sit at the head of every COSE array.
   var cborValues: [CBORValue] { [.bytes(protectedBytes), .map(unprotected)] }
 
-  init(_ array: [CBORValue]) throws(COSEError) {
+  init(_ array: [CBORValue], options: CBORDecodingOptions) throws(COSEError) {
     guard let protectedBytes = array[0].bytesValue else {
       throw .invalidFormat("The protected header must be a byte string")
     }
     guard let unprotected = array[1].mapValue else {
       throw .invalidFormat("The unprotected header must be a map")
     }
-    try self.init(protectedBytes: protectedBytes, unprotected: unprotected)
+    try self.init(protectedBytes: protectedBytes, unprotected: unprotected, options: options)
   }
 
   private static func validate(protected: CBORMap, unprotected: CBORMap) throws(COSEError) {

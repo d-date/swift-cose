@@ -22,15 +22,15 @@ public struct COSESign1: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 18.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Sign1", counts: 4...4)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     payload = try COSEParsing.optionalBytes(array[2], "The payload")
     signature = try COSEParsing.bytes(array[3], "The signature")
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {

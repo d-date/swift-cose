@@ -16,10 +16,10 @@ public struct COSESignature: Hashable, Sendable {
     self.signature = signature
   }
 
-  init(_ value: CBORValue) throws(COSEError) {
+  init(_ value: CBORValue, options: CBORDecodingOptions) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: 0, name: "COSE_Signature", counts: 3...3)
     if case .tagged = value { throw .invalidFormat("COSE_Signature has no tag") }
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     signature = try COSEParsing.bytes(array[2], "The signature")
   }
 
@@ -44,21 +44,21 @@ public struct COSESign: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 98.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Sign", counts: 4...4)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     payload = try COSEParsing.optionalBytes(array[2], "The payload")
     guard let items = array[3].arrayValue, !items.isEmpty else {
       throw .invalidFormat("COSE_Sign needs at least one signature")
     }
     var signatures: [COSESignature] = []
     signatures.reserveCapacity(items.count)
-    for item in items { signatures.append(try COSESignature(item)) }
+    for item in items { signatures.append(try COSESignature(item, options: options)) }
     self.signatures = signatures
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
