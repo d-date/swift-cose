@@ -229,18 +229,21 @@ public struct COSEKey: Hashable, Sendable {
   // MARK: Conversion to swift-crypto keys
 
   public func p256PublicKey() throws(COSEError) -> P256.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p256, size: 32)
-    return try Self.key { compressed ? try P256.Signing.PublicKey(compressedRepresentation: x963) : try P256.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p256, size: 32) { point, compressed in
+      compressed ? try P256.Signing.PublicKey(compressedRepresentation: point) : try P256.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p384PublicKey() throws(COSEError) -> P384.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p384, size: 48)
-    return try Self.key { compressed ? try P384.Signing.PublicKey(compressedRepresentation: x963) : try P384.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p384, size: 48) { point, compressed in
+      compressed ? try P384.Signing.PublicKey(compressedRepresentation: point) : try P384.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p521PublicKey() throws(COSEError) -> P521.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p521, size: 66)
-    return try Self.key { compressed ? try P521.Signing.PublicKey(compressedRepresentation: x963) : try P521.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p521, size: 66) { point, compressed in
+      compressed ? try P521.Signing.PublicKey(compressedRepresentation: point) : try P521.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p256PrivateKey() throws(COSEError) -> P256.Signing.PrivateKey {
@@ -334,18 +337,37 @@ public struct COSEKey: Hashable, Sendable {
     }
   }
 
-  /// The SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit).
-  private func ec2Point(_ curve: COSECurve, size: Int) throws(COSEError) -> (Data, compressed: Bool) {
+  /// Hands `make` the SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit),
+  /// assembled on the stack.
+  private func ec2PublicKey<Key>(
+    _ curve: COSECurve,
+    size: Int,
+    _ make: (UnsafeRawBufferPointer, _ compressed: Bool) throws -> Key
+  ) throws(COSEError) -> Key {
     guard keyType == .ec2, self.curve == curve, let x = self[Self.xLabel]?.bytesValue, x.count == size else {
       throw .invalidKey("Not an EC2 key on \(curve) with a \(size)-byte x")
     }
+    let y: Data?
+    let prefix: UInt8
     switch self[Self.yLabel] {
-    case .bytes(let y)? where y.count == size:
-      return (Data([0x04]) + x + y, false)
+    case .bytes(let value)? where value.count == size:
+      y = value
+      prefix = 0x04
     case .bool(let odd)?:
-      return (Data([odd ? 0x03 : 0x02]) + x, true)
+      y = nil
+      prefix = odd ? 0x03 : 0x02
     default:
       throw .invalidKey("y must be a \(size)-byte string or a boolean")
+    }
+    do {
+      return try withUnsafeTemporaryAllocation(byteCount: 1 + 2 * size, alignment: 1) { point in
+        point[0] = prefix
+        x.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[1...size]))
+        if let y { y.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[(size + 1)...])) }
+        return try make(UnsafeRawBufferPointer(rebasing: point[0..<(y == nil ? 1 + size : 1 + 2 * size)]), y == nil)
+      }
+    } catch {
+      throw .invalidKey("\(error)")
     }
   }
 
