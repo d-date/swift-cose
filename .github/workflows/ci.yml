@@ -23,6 +23,17 @@ jobs:
       - name: Test
         run: swift test
 
+  benchmarks:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install jemalloc
+        run: apt-get update -qq && apt-get install -y libjemalloc-dev
+      - name: Build the benchmarks
+        run: swift build --configuration release --package-path Benchmarks
+
   fuzz:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -60,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lint
-        run: swift format lint --strict --recursive Package.swift Sources Tests
+        run: swift format lint --strict --recursive Package.swift Sources Tests Benchmarks
 
   windows:
     timeout-minutes: 40
