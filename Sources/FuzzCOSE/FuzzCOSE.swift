@@ -41,6 +41,11 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
     _ = try? key.p256PrivateKey()
     _ = try? key.ed25519PublicKey()
     _ = try? key.symmetricKey()
+    if #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) {
+      _ = try? key.mldsa65PublicKey()
+      _ = try? key.mldsa65PrivateKey()
+      _ = try? key.mldsa87PrivateKey()
+    }
   }
   return 0
 }

@@ -282,6 +282,7 @@ public struct COSEKey: Hashable, Sendable {
     case (.ec2, .p384): try p384PublicKey()
     case (.ec2, .p521): try p521PublicKey()
     case (.okp, .ed25519): try ed25519PublicKey()
+    case (.akp, _): try akpVerifier()
     default: throw .invalidKey("No verifier for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
   }
@@ -293,6 +294,7 @@ public struct COSEKey: Hashable, Sendable {
     case (.ec2, .p384): try p384PrivateKey()
     case (.ec2, .p521): try p521PrivateKey()
     case (.okp, .ed25519): try ed25519PrivateKey()
+    case (.akp, _): try akpSigner()
     default: throw .invalidKey("No signer for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
   }
