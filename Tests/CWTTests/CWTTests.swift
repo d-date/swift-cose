@@ -1,0 +1,365 @@
+import CBOR
+import COSE
+import Crypto
+import Foundation
+import Testing
+
+@testable import CWT
+
+private func hex(_ string: String) -> Data {
+  var data = Data()
+  var index = string.startIndex
+  while index < string.endIndex {
+    let next = string.index(index, offsetBy: 2)
+    data.append(UInt8(string[index..<next], radix: 16)!)
+    index = next
+  }
+  return data
+}
+
+private let vectors: [String: String] = {
+  let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Vectors/rfc8392.json")
+  return try! JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+}()
+
+private func vector(_ name: String) -> Data { hex(vectors[name]!) }
+
+private let signingKey = try! COSEKey(decoding: vector("ecdsaP256Key"))
+private let macKey = try! COSEKey(decoding: vector("symmetric256Key")).symmetricKey()
+
+/// Inside the validity window of the RFC examples (nbf 1443944944, exp 1444064944).
+private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
+
+@Suite struct ClaimsSetTests {
+  @Test func exampleClaimsSetA1() throws {
+    let claims = try CWTClaims(decoding: vector("claimsSet"))
+    #expect(claims.issuer == "coap://as.example.com")
+    #expect(claims.subject == "erikw")
+    #expect(claims.audience == ["coap://light.example.com"])
+    #expect(claims.expirationTime == .integer(1_444_064_944))
+    #expect(claims.notBefore == .integer(1_443_944_944))
+    #expect(claims.issuedAt == .integer(1_443_944_944))
+    #expect(claims.cwtID == hex("0b71"))
+    #expect(claims.encoded == vector("claimsSet"))
+  }
+
+  @Test func builderWritesTheExampleBytes() {
+    var claims = CWTClaims()
+    claims.issuer = "coap://as.example.com"
+    claims.subject = "erikw"
+    claims.audience = ["coap://light.example.com"]
+    claims.expirationTime = .integer(1_444_064_944)
+    claims.notBefore = .integer(1_443_944_944)
+    claims.issuedAt = .integer(1_443_944_944)
+    claims.cwtID = hex("0b71")
+    #expect(claims.encoded == vector("claimsSet"))
+  }
+
+  @Test func settingAClaimAgainKeepsItsPlaceAndNilRemovesIt() throws {
+    var claims = try CWTClaims(decoding: vector("claimsSet"))
+    claims.subject = "other"
+    #expect(claims.map.keys == [1, 2, 3, 4, 5, 6, 7])
+    #expect(claims.subject == "other")
+    claims.subject = nil
+    #expect(claims.map.keys == [1, 3, 4, 5, 6, 7])
+  }
+
+  @Test func audienceIsAStringOrAnArrayOfStrings() throws {
+    var claims = CWTClaims()
+    claims.audience = ["a"]
+    #expect(claims.map[3] == "a")
+    claims.audience = ["a", "b"]
+    #expect(claims.map[3] == ["a", "b"])
+    #expect(claims.audience == ["a", "b"])
+    #expect(throws: CWTError.self) { try CWTClaims(.map([3: [1]])) }
+  }
+
+  @Test func numericDatesAreIntegersOrFiniteFloats() throws {
+    #expect(try CWTClaims(.map([4: .float(1.5)])).expirationTime == .fractional(1.5))
+    #expect(try CWTClaims(.map([4: .double(-1)])).expirationTime == .fractional(-1))
+    #expect(try CWTClaims(.map([4: -5])).expirationTime == .integer(-5))
+    for bad: CBORValue in [.double(.nan), .double(.infinity), "x", .tagged(1, 1), .unsigned(UInt64.max)] {
+      #expect(throws: CWTError.self) { try CWTClaims(.map([4: bad])) }
+    }
+    #expect(CWTNumericDate(Date(timeIntervalSince1970: 7)) == .integer(7))
+    #expect(CWTNumericDate(Date(timeIntervalSince1970: 7.5)) == .fractional(7.5))
+  }
+
+  @Test func registeredClaimsHaveTheirTypes() {
+    for (key, bad): (CBORValue, CBORValue) in [(1, 1), (2, .bytes(Data())), (3, 1), (7, "x"), (7, 1)] {
+      #expect(throws: CWTError.self) { try CWTClaims(.map([key: bad])) }
+    }
+  }
+
+  @Test func unregisteredClaimsSurviveARoundTrip() throws {
+    let bytes = CBORValue.map([1: "iss", 100: [1, 2], "custom": .map(["a": .bytes(hex("00"))]), -70: .null]).encoded
+    var claims = try CWTClaims(decoding: bytes)
+    #expect(claims[100] == [1, 2])
+    #expect(claims["custom"]?["a"] == .bytes(hex("00")))
+    #expect(try CWTClaims(decoding: claims.encoded) == claims)
+    try claims.set(true, for: "flag")
+    #expect(claims["flag"] == true)
+    try claims.set(nil, for: 100)
+    #expect(claims[100] == nil)
+    #expect(throws: CWTError.self) { try claims.set(.text("x"), for: 4) }
+  }
+
+  @Test func claimKeysAreIntegersOrText() {
+    #expect(throws: CWTError.self) { try CWTClaims(.map([.bytes(Data()): 1])) }
+    #expect(throws: CWTError.self) { try CWTClaims(decoding: hex("A1F501")) }
+  }
+
+  @Test func nonMapPayloadIsRefused() {
+    for bytes in ["80", "01", "6161", "40", "F6"] {
+      #expect(throws: CWTError.self) { try CWTClaims(decoding: hex(bytes)) }
+      #expect(throws: CWTError.self) { try CWTContent(plaintext: hex(bytes)) }
+    }
+  }
+
+  @Test func floatingPointNumericDateA7() throws {
+    let cwt = try CWT(decoding: vector("macedFloat"))
+    guard case .claims(let claims) = try cwt.verifiedContent(using: .authentication(macKey)) else {
+      Issue.record("not claims")
+      return
+    }
+    #expect(claims.issuedAt == .fractional(1_443_944_944.5))
+    #expect(claims.issuedAt?.date == Date(timeIntervalSince1970: 1_443_944_944.5))
+    #expect(claims.encoded == hex("a106fb41d584367c200000"))
+  }
+}
+
+@Suite struct TimeTests {
+  private func claims(exp: CWTNumericDate? = nil, nbf: CWTNumericDate? = nil) -> CWTClaims {
+    var claims = CWTClaims()
+    claims.expirationTime = exp
+    claims.notBefore = nbf
+    return claims
+  }
+
+  private func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+
+  @Test func expiryBoundary() throws {
+    let claims = claims(exp: .integer(1000))
+    try claims.validateTime(at: at(999.5))
+    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000)) }
+    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1001)) }
+  }
+
+  @Test func expiryLeeway() throws {
+    let claims = claims(exp: .integer(1000))
+    try claims.validateTime(at: at(1009.9), leeway: 10)
+    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1010), leeway: 10) }
+    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000), leeway: -10) }
+  }
+
+  @Test func notBeforeBoundary() throws {
+    let claims = claims(nbf: .integer(1000))
+    #expect(throws: CWTError.notYetValid) { try claims.validateTime(at: at(999.9)) }
+    try claims.validateTime(at: at(1000))
+    try claims.validateTime(at: at(1500))
+  }
+
+  @Test func notBeforeLeeway() throws {
+    let claims = claims(nbf: .integer(1000))
+    try claims.validateTime(at: at(990), leeway: 10)
+    #expect(throws: CWTError.notYetValid) { try claims.validateTime(at: at(989.9), leeway: 10) }
+  }
+
+  @Test func fractionalDatesAndAbsentClaims() throws {
+    try CWTClaims().validateTime(at: at(0))
+    let claims = claims(exp: .fractional(1000.5), nbf: .fractional(500.5))
+    try claims.validateTime(at: at(500.5))
+    try claims.validateTime(at: at(1000.4))
+    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000.5)) }
+  }
+
+  @Test func nonFiniteDatesFailClosed() {
+    #expect(throws: CWTError.expired) { try claims(exp: .fractional(.nan)).validateTime(at: at(0)) }
+    #expect(throws: CWTError.notYetValid) { try claims(nbf: .fractional(.nan)).validateTime(at: at(0)) }
+  }
+}
+
+@Suite struct RFC8392Tests {
+  @Test func signedA3() throws {
+    let cwt = try CWT(decoding: vector("signed"))
+    guard case .sign1(let message) = cwt else {
+      Issue.record("not Sign1")
+      return
+    }
+    #expect(message.headers.keyID == Data("AsymmetricECDSA256".utf8))
+    #expect(cwt.encoded() == vector("signed"))
+
+    let verifier = try signingKey.p256PublicKey()
+    let claims = try cwt.validatedClaims(using: .signature(verifier), at: validNow)
+    #expect(claims.encoded == vector("claimsSet"))
+    #expect(claims.issuer == "coap://as.example.com")
+  }
+
+  @Test func signedA3RejectsTamperingAndWrongKey() throws {
+    var bytes = vector("signed")
+    bytes[bytes.count - 1] ^= 1
+    let verifier = try signingKey.p256PublicKey()
+    #expect(throws: CWTError.cose(.invalidSignature)) {
+      try CWT(decoding: bytes).verifiedContent(using: .signature(verifier))
+    }
+    let other = P256.Signing.PrivateKey().publicKey
+    #expect(throws: CWTError.cose(.invalidSignature)) {
+      try CWT(decoding: vector("signed")).verifiedContent(using: .signature(other))
+    }
+  }
+
+  @Test func signedA3TimeWindow() throws {
+    let cwt = try CWT(decoding: vector("signed"))
+    let verifier = Verifier.signature(try signingKey.p256PublicKey())
+    #expect(throws: CWTError.expired) { try cwt.validatedClaims(using: verifier, at: Date(timeIntervalSince1970: 1_444_064_944)) }
+    try cwt.validatedClaims(using: verifier, at: Date(timeIntervalSince1970: 1_444_064_944), leeway: 1)
+    #expect(throws: CWTError.notYetValid) { try cwt.validatedClaims(using: verifier, at: Date(timeIntervalSince1970: 1_443_944_943)) }
+    try cwt.validatedClaims(using: verifier, at: Date(timeIntervalSince1970: 1_443_944_944))
+  }
+
+  @Test func macedA4WithCWTTag() throws {
+    let cwt = try CWT(decoding: vector("maced"))
+    guard case .mac0 = cwt else {
+      Issue.record("not Mac0")
+      return
+    }
+    #expect(cwt.encoded(cwtTagged: true) == vector("maced"))
+    #expect(cwt.encoded() == vector("maced").dropFirst(2))
+    let claims = try cwt.validatedClaims(using: .authentication(macKey), at: validNow)
+    #expect(claims.encoded == vector("claimsSet"))
+    #expect(throws: CWTError.cose(.invalidSignature)) {
+      try cwt.verifiedContent(using: .authentication(SymmetricKey(data: Data(repeating: 1, count: 32))))
+    }
+  }
+
+  @Test func encryptedA5IsStructureOnly() throws {
+    let cwt = try CWT(decoding: vector("encrypted"))
+    guard case .encrypt0(let message) = cwt else {
+      Issue.record("not Encrypt0")
+      return
+    }
+    #expect(try message.headers.algorithm() == COSEAlgorithm(10))
+    #expect(message.headers.iv == hex("99a0d7846e762c49ffe8a63e0b"))
+    #expect(message.ciphertext?.count == 0x58)
+    #expect(cwt.encoded() == vector("encrypted"))
+    #expect(cwt.payload == nil)
+    #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .authentication(macKey)) }
+  }
+
+  @Test func nestedA6() throws {
+    let cwt = try CWT(decoding: vector("nested"))
+    #expect(cwt.kind == .encrypt0)
+    #expect(cwt.encoded() == vector("nested"))
+
+    let content = try CWTContent(plaintext: vector("signed"))
+    guard case .nested(let inner) = content else {
+      Issue.record("not nested")
+      return
+    }
+    #expect(inner.kind == .sign1)
+    #expect(content.encoded == vector("signed"))
+    let claims = try inner.validatedClaims(using: .signature(try signingKey.p256PublicKey()), at: validNow)
+    #expect(claims.encoded == vector("claimsSet"))
+  }
+}
+
+private typealias Verifier = CWT.Verifier
+
+@Suite struct CWTMessageTests {
+  private let claims: CWTClaims = {
+    var claims = CWTClaims()
+    claims.issuer = "me"
+    claims.expirationTime = .integer(2000)
+    return claims
+  }()
+
+  @Test func cwtTagIsAddedAndStripped() throws {
+    let key = P256.Signing.PrivateKey()
+    let cwt = try CWT.signed(.claims(claims), using: key)
+    let plain = cwt.cborValue()
+    let withTag = cwt.cborValue(cwtTagged: true)
+    #expect(plain.taggedValue(18) != nil)
+    #expect(withTag.taggedValue(61) == plain)
+    #expect(try CWT(withTag) == cwt)
+    #expect(try CWT(plain) == cwt)
+    #expect(try CWT(decoding: cwt.encoded(cwtTagged: true)) == cwt)
+  }
+
+  @Test func untaggedCOSENeedsAKind() throws {
+    let cwt = try CWT.signed(.claims(claims), using: P256.Signing.PrivateKey())
+    let bare = cwt.cborValue(coseTagged: false)
+    #expect(throws: CWTError.self) { try CWT(bare) }
+    #expect(try CWT(bare, kind: .sign1) == cwt)
+    #expect(throws: CWTError.self) { try CWT(cwt.cborValue(), kind: .mac0) }
+    #expect(throws: CWTError.self) { try CWT(.tagged(61, bare)) }
+    #expect(throws: CWTError.self) { try CWT(.tagged(61, .tagged(61, cwt.cborValue()))) }
+    #expect(throws: CWTError.self) { try CWT(.tagged(1, bare), kind: .sign1) }
+  }
+
+  @Test func signAndVerifyEveryMessageKind() throws {
+    let key = P256.Signing.PrivateKey()
+    let sign = try COSESign.sign(payload: claims.encoded, signers: [.init(key)])
+    let content = try CWT.sign(sign).verifiedContent(using: .signature(key.publicKey))
+    #expect(content == .claims(claims))
+    #expect(throws: CWTError.self) {
+      try CWT.sign(sign).verifiedContent(using: .signature(key.publicKey), options: .init(signatureIndex: 1))
+    }
+
+    let secret = SymmetricKey(size: .bits256)
+    let recipient = COSERecipient(headers: try COSEHeaders(unprotected: [1: -6]), ciphertext: Data())
+    let mac = try COSEMac.authenticate(payload: claims.encoded, algorithm: .hmacSHA256, recipients: [recipient], using: secret)
+    #expect(try CWT.mac(mac).verifiedContent(using: .authentication(secret)) == .claims(claims))
+
+    let mac0 = try CWT.maced(.claims(claims), algorithm: .hmacSHA256, using: secret)
+    #expect(try mac0.verifiedContent(using: .authentication(secret)) == .claims(claims))
+  }
+
+  @Test func verifierMustFitTheMessage() throws {
+    let key = P256.Signing.PrivateKey()
+    let cwt = try CWT.signed(.claims(claims), using: key)
+    #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .authentication(SymmetricKey(size: .bits256))) }
+  }
+
+  @Test func detachedPayload() throws {
+    let key = P256.Signing.PrivateKey()
+    let cwt = try CWT.signed(.claims(claims), detach: true, using: key)
+    #expect(cwt.payload == nil)
+    #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .signature(key.publicKey)) }
+    let content = try cwt.verifiedContent(using: .signature(key.publicKey), options: .init(detachedPayload: claims.encoded))
+    #expect(content == .claims(claims))
+  }
+
+  @Test func signedPayloadMustBeAClaimsSet() throws {
+    let key = P256.Signing.PrivateKey()
+    let message = try COSESign1.sign(payload: CBORValue.array([1]).encoded, using: key)
+    #expect(throws: CWTError.self) { try CWT.sign1(message).verifiedContent(using: .signature(key.publicKey)) }
+  }
+
+  @Test func nestedCWTs() throws {
+    let innerKey = P256.Signing.PrivateKey()
+    let outerKey = SymmetricKey(size: .bits256)
+    let inner = try CWT.signed(.claims(claims), using: innerKey)
+    let outer = try CWT.maced(.nested(inner), algorithm: .hmacSHA256, protected: [3: 61], using: outerKey)
+    #expect(outer.declaresCWTContentType)
+    #expect(!inner.declaresCWTContentType)
+
+    let read = try CWT(decoding: outer.encoded(cwtTagged: true))
+    guard case .nested(let found) = try read.verifiedContent(using: .authentication(outerKey)) else {
+      Issue.record("not nested")
+      return
+    }
+    #expect(found == inner)
+    #expect(try found.validatedClaims(using: .signature(innerKey.publicKey), at: Date(timeIntervalSince1970: 1999)) == claims)
+    #expect(throws: CWTError.self) { try read.validatedClaims(using: .authentication(outerKey), at: Date(timeIntervalSince1970: 0)) }
+
+    let tagged = try CWTContent(plaintext: inner.encoded(cwtTagged: true))
+    #expect(tagged == .nested(inner))
+  }
+
+  @Test func criticalHeadersAreChecked() throws {
+    let key = P256.Signing.PrivateKey()
+    let cwt = try CWT.signed(.claims(claims), protected: [2: [100], 100: 1], using: key)
+    #expect(throws: CWTError.cose(.criticalHeaderNotUnderstood(100))) { try cwt.verifiedContent(using: .signature(key.publicKey)) }
+    #expect(try cwt.verifiedContent(using: .signature(key.publicKey), options: .init(understoodCriticalLabels: [100])) == .claims(claims))
+  }
+}
