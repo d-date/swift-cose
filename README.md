@@ -66,7 +66,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 
 ## Performance
 
-`Benchmarks/` is a separate package (ordo-one/benchmark), so the library keeps its two dependencies. `./run.sh` runs every benchmark in its own process, in alternating sweeps, and prints p50 wall clock, mallocs and bytes. It refuses a run with errors or no work. Each message workload is timed as a whole (`verify`), as swift-crypto alone on the same bytes (`bare`), with the crypto stubbed out (`null`) and as parse only (`parse`); the package's own cost is `verify - bare`.
+`Benchmarks/` is a separate package (ordo-one/benchmark), so the library keeps its two dependencies. `Benchmarks/run.sh` runs every benchmark in its own process, in alternating sweeps, and prints p50 wall clock, mallocs and bytes. It refuses a run with errors or no work. Each message workload is timed as a whole (`verify`), as swift-crypto alone on the same bytes (`bare`), with the crypto stubbed out (`null`) and as parse only (`parse`); the package's own cost is `verify - bare`.
 
 ```sh
 swift build --configuration release --package-path Benchmarks
@@ -86,7 +86,7 @@ Apple M3 Max, macOS 27.3, Swift 6.4.4, release build, median of 5 sweeps. Time i
 | COSE_KeySet of 10 to public keys | 12,959 | 5,583 | 7,376 | 122 | 16,524 |
 | CWT (RFC 8392 A.3 shape) | 89,791 | 88,703 | 1,088 | 18 | 3,032 |
 
-The ECDSA workloads are bound by the curve arithmetic, so their `verify - bare` is within the run-to-run noise of the crypto; the `null` column (crypto stubbed out) is the steady number: 1,542, 750, 750 and 1,792 ns for issuerAuth, DeviceMac, DeviceSignature and CWT. Parsing is bound by swift-cbor's decoder, which accounts for 55 to 80 percent of `parse`.
+The ECDSA workloads are bound by the curve arithmetic, so their `verify - bare` is within the run-to-run noise of the crypto; the `null` op (crypto stubbed out, not in the table) is the steady number: 1,542, 750, 750 and 1,792 ns for issuerAuth, DeviceMac, DeviceSignature and CWT. Parsing is bound by swift-cbor's decoder, which accounts for 55 to 80 percent of `parse`.
 
 The pure-Swift hashes of RFC 9054, on 1 MiB: SHA-512/256 760 MB/s, SHAKE128 995 MB/s, SHAKE256 806 MB/s (swift-crypto SHA-256 2,852 MB/s and SHA-512 1,672 MB/s, which use the CPU's instructions).
 

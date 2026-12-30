@@ -25,7 +25,7 @@ public struct COSEHeaders: Hashable, Sendable {
   public init(protectedBytes: Data, unprotected: CBORMap, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     var protected = CBORMap()
     if !protectedBytes.isEmpty {
-      if let map = Self.smallIntegerMap(protectedBytes) {
+      if options.maxDepth >= 2, let map = Self.smallIntegerMap(protectedBytes) {
         protected = map
       } else {
         guard let map = try decodeCBOR(protectedBytes, options: options).mapValue else {

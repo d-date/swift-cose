@@ -27,6 +27,9 @@ import Testing
     }
     #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A201260126"), unprotected: CBORMap()) }
     #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A10126FF"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) {
+      try COSEHeaders(protectedBytes: hex("A10126"), unprotected: CBORMap(), options: CBORDecodingOptions(maxDepth: 1))
+    }
   }
 
   @Test func protectedBytesAreKeptAsReceived() throws {
