@@ -1,4 +1,5 @@
 import COSE
+import CWT
 import Crypto
 import Foundation
 
@@ -27,6 +28,9 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
   roundTrip({ try COSEMac(decoding: $0) }, { $0.encoded() })
   roundTrip({ try COSEEncrypt0(decoding: $0) }, { $0.encoded() })
   roundTrip({ try COSEEncrypt(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try CWT(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try CWTClaims(decoding: $0) }, { $0.encoded })
+  roundTrip({ try CWTContent(plaintext: $0) }, { $0.encoded })
   roundTrip({ try COSEKey(decoding: $0) }, { $0.encoded })
   roundTrip({ try COSEKeySet(decoding: $0) }, { $0.encoded })
 
@@ -53,6 +57,10 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
     precondition((try? algorithm.digest(of: bytes))?.count == algorithm.digestLength)
   }
 
+  if let message = try? CWT(decoding: bytes) {
+    _ = try? message.verifiedContent(using: .signature(Keys.verifier), options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false))
+    _ = try? message.verifiedContent(using: .authentication(Keys.authenticator), options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false))
+  }
   if let key = try? COSEKey(decoding: bytes) {
     _ = try? key.p256PublicKey()
     _ = try? key.p384PublicKey()

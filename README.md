@@ -40,6 +40,30 @@ extension BrainpoolP256PublicKey: COSEVerifier {
 }
 ```
 
+## CWT
+
+The `CWT` product reads, builds and checks CBOR Web Tokens ([RFC 8392](https://www.rfc-editor.org/rfc/rfc8392)) on top of `COSE`.
+
+```swift
+import CWT
+
+var claims = CWTClaims()
+claims.issuer = "coap://as.example.com"
+claims.expirationTime = .integer(1_444_064_944)
+try claims.set(true, for: "custom")                    // unregistered claims by int or text label
+
+let token = try CWT.signed(.claims(claims), using: key)
+let bytes = token.encoded(cwtTagged: true)              // tag 61 around tag 18
+
+let received = try CWT(decoding: bytes)                 // tag 61 and the COSE tag are optional
+let verified = try received.validatedClaims(using: .signature(key.publicKey), at: Date(), leeway: 30)
+```
+
+- `CWTClaims` types iss, sub, aud, exp, nbf, iat and cti, checks their types when read, and keeps every other claim.
+- `CWT` wraps `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. An untagged message needs its `kind`.
+- `verifiedContent(using:)` runs the COSE check and returns `.claims` or, for a nested CWT, `.nested` to check with its own key. `validatedClaims(using:at:leeway:)` also checks `exp` and `nbf`.
+- Encrypted CWTs are structure only: decrypt elsewhere, then read the plaintext with `CWTContent(plaintext:)`.
+
 ## Platforms
 
 Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, Android and WASI.
