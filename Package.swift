@@ -25,6 +25,6 @@ let package = Package(
         .product(name: "Crypto", package: "swift-crypto"),
       ]
     ),
-    .testTarget(name: "COSETests", dependencies: ["COSE"]),
+    .testTarget(name: "COSETests", dependencies: ["COSE"], exclude: ["Vectors"]),
   ]
 )

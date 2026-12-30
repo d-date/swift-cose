@@ -3,6 +3,5 @@
 .swiftpm/
 .DS_Store
 Fuzz/artifacts/
-Fuzz/corpus/
 Fuzz/*.log
 Package.resolved

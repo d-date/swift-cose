@@ -1,0 +1,68 @@
+import CBOR
+
+#if canImport(FoundationEssentials)
+  import FoundationEssentials
+#else
+  import Foundation
+#endif
+
+enum COSEParsing {
+  /// The elements of the array `value`, which may carry `tag` or no tag.
+  static func elements(of value: CBORValue, tag: UInt64, name: String, counts: ClosedRange<Int>) throws(COSEError) -> [CBORValue] {
+    var inner = value
+    if case .tagged(let found, let content) = value {
+      guard found == tag else { throw .invalidFormat("Expected \(name) tag \(tag), found \(found)") }
+      inner = content
+    }
+    guard let array = inner.arrayValue, counts.contains(array.count) else {
+      throw .invalidFormat("\(name) is an array of \(counts.lowerBound == counts.upperBound ? "\(counts.lowerBound)" : "\(counts.lowerBound) to \(counts.upperBound)") elements")
+    }
+    return array
+  }
+
+  /// A byte string, or `null` for an absent (detached) one.
+  static func optionalBytes(_ value: CBORValue, _ what: String) throws(COSEError) -> Data? {
+    switch value {
+    case .bytes(let bytes): return bytes
+    case .null: return nil
+    default: throw .invalidFormat("\(what) must be a byte string or null")
+    }
+  }
+
+  static func bytes(_ value: CBORValue, _ what: String) throws(COSEError) -> Data {
+    guard let bytes = value.bytesValue else { throw .invalidFormat("\(what) must be a byte string") }
+    return bytes
+  }
+
+  static func wrap(_ array: [CBORValue], tag: UInt64, tagged: Bool) -> CBORValue {
+    tagged ? .tagged(tag, .array(array)) : .array(array)
+  }
+
+  static func optional(_ data: Data?) -> CBORValue {
+    data.map { .bytes($0) } ?? .null
+  }
+
+  /// The payload that the structure covers: the one in the message, or the
+  /// detached one, and never both or neither.
+  static func coveredPayload(_ payload: Data?, detached: Data?) throws(COSEError) -> Data {
+    switch (payload, detached) {
+    case (let payload?, nil): return payload
+    case (nil, let detached?): return detached
+    case (nil, nil): throw .invalidFormat("The payload is detached and none was given")
+    case (_?, _?): throw .invalidFormat("A detached payload was given for a message that carries one")
+    }
+  }
+
+  /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already in a bucket.
+  static func headers(_ protected: CBORMap, _ unprotected: CBORMap, algorithm: COSEAlgorithm) throws(COSEError) -> COSEHeaders {
+    let label = COSELabel.algorithm.cborValue
+    if let existing = protected[label] ?? unprotected[label] {
+      guard existing == algorithm.cborValue else { throw .invalidFormat("alg does not match the signer's or key's algorithm") }
+      return try COSEHeaders(protected: protected, unprotected: unprotected)
+    }
+    var withAlgorithm = CBORMap()
+    try withAlgorithm.add(label, algorithm.cborValue)
+    for entry in protected { try withAlgorithm.add(entry.key, entry.value) }
+    return try COSEHeaders(protected: withAlgorithm, unprotected: unprotected)
+  }
+}
