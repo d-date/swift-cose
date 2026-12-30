@@ -26,5 +26,7 @@ let package = Package(
       ]
     ),
     .testTarget(name: "COSETests", dependencies: ["COSE"], exclude: ["Vectors"]),
+    .executableTarget(name: "FuzzCOSE", dependencies: ["COSE", .product(name: "Crypto", package: "swift-crypto")]),
+    .testTarget(name: "FuzzCOSETests", dependencies: ["FuzzCOSE"]),
   ]
 )
