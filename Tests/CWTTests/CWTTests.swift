@@ -208,6 +208,20 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     }
   }
 
+  @Test func allowedAlgorithmsReachTheCOSECheck() throws {
+    let signed = try CWT(decoding: vector("signed"))
+    let verifier = Verifier.signature(try signingKey.p256PublicKey())
+    #expect(throws: CWTError.cose(.unsupportedAlgorithm(.es256))) {
+      try signed.verifiedContent(using: verifier, options: .init(allowedAlgorithms: [.esp256]))
+    }
+    _ = try signed.verifiedContent(using: verifier, options: .init(allowedAlgorithms: [.es256]))
+
+    let maced = try CWT(decoding: vector("maced"))
+    #expect(throws: CWTError.cose(.unsupportedAlgorithm(.hmacSHA256Truncated64))) {
+      try maced.verifiedContent(using: .authentication(macKey), options: .init(allowedAlgorithms: [.hmacSHA256]))
+    }
+  }
+
   @Test func signedA3TimeWindow() throws {
     let cwt = try CWT(decoding: vector("signed"))
     let verifier = Verifier.signature(try signingKey.p256PublicKey())

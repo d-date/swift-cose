@@ -158,6 +158,8 @@ public enum CWT: Hashable, Sendable {
     public var externalAAD: Data
     public var detachedPayload: Data?
     public var requireProtectedAlgorithm: Bool
+    /// The algorithms the message's `alg` may name; `nil` takes any the key accepts.
+    public var allowedAlgorithms: Set<COSEAlgorithm>?
     public var understoodCriticalLabels: Set<COSELabel>
     /// Which signature of a COSE_Sign the verifier checks.
     public var signatureIndex: Int
@@ -166,12 +168,14 @@ public enum CWT: Hashable, Sendable {
       externalAAD: Data = Data(),
       detachedPayload: Data? = nil,
       requireProtectedAlgorithm: Bool = true,
+      allowedAlgorithms: Set<COSEAlgorithm>? = nil,
       understoodCriticalLabels: Set<COSELabel> = [],
       signatureIndex: Int = 0
     ) {
       self.externalAAD = externalAAD
       self.detachedPayload = detachedPayload
       self.requireProtectedAlgorithm = requireProtectedAlgorithm
+      self.allowedAlgorithms = allowedAlgorithms
       self.understoodCriticalLabels = understoodCriticalLabels
       self.signatureIndex = signatureIndex
     }
@@ -190,6 +194,7 @@ public enum CWT: Hashable, Sendable {
           externalAAD: options.externalAAD,
           detachedPayload: options.detachedPayload,
           requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
           understoodCriticalLabels: options.understoodCriticalLabels
         )
         carried = message.payload
@@ -200,6 +205,7 @@ public enum CWT: Hashable, Sendable {
           externalAAD: options.externalAAD,
           detachedPayload: options.detachedPayload,
           requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
           understoodCriticalLabels: options.understoodCriticalLabels
         )
         carried = message.payload
@@ -209,6 +215,7 @@ public enum CWT: Hashable, Sendable {
           externalAAD: options.externalAAD,
           detachedPayload: options.detachedPayload,
           requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
           understoodCriticalLabels: options.understoodCriticalLabels
         )
         carried = message.payload
@@ -218,6 +225,7 @@ public enum CWT: Hashable, Sendable {
           externalAAD: options.externalAAD,
           detachedPayload: options.detachedPayload,
           requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
           understoodCriticalLabels: options.understoodCriticalLabels
         )
         carried = message.payload
