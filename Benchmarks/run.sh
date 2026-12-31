@@ -15,13 +15,14 @@ repeat="${REPEAT:-3}"
 out="${OUT:-$(mktemp -d)}"
 mkdir -p "$out"
 
+samples="$out/samples.tsv"
 if [ -n "${SAMPLES:-}" ]; then
   # Summarize samples gathered earlier, for example by several runs of two builds taken in turn.
-  out=$(dirname "$SAMPLES")
+  samples="$SAMPLES"
 else
 names=$(swift package benchmark list 2>/dev/null | grep -E '^[0-9]+[ab]?-[A-Za-z0-9-]+/[a-z0-9-]+$' | grep -E "$pattern")
 
-: >"$out/samples.tsv"
+: >"$samples"
 for sweep in $(seq "$repeat"); do
   for name in $names; do
     log="$out/run.log"
@@ -47,7 +48,7 @@ for sweep in $(seq "$repeat"); do
         else if (metric == "Memory(residentpeak)") rss = $11
       }
       END { print name "\t" sweep "\t" time "\t" mallocs "\t" bytes "\t" rss "\t" runs }
-    ' "$out/Current_run.influx.csv" >>"$out/samples.tsv"
+    ' "$out/Current_run.influx.csv" >>"$samples"
   done
 done
 
@@ -81,14 +82,19 @@ awk -F'\t' '
     for (w = 1; w <= nw; w++) {
       x = ws[w]
       if (!((x "/verify") in time)) continue
-      ov = time[x "/verify"] - time[x "/bare"]
-      om = mal[x "/verify"] - mal[x "/bare"]
-      ob = byt[x "/verify"] - byt[x "/bare"]
-      nul = ((x "/null") in time) ? time[x "/null"] : -1
-      nm = ((x "/null") in time) ? mal[x "/null"] : -1
-      printf "%-22s %10d %10d %10d | %9d %9d | %9d %9d %9d %9d\n", x, time[x "/verify"], time[x "/bare"], ov, om, ob, nul, nm, time[x "/parse"], ((x "/cbor") in time) ? time[x "/cbor"] : -1
-      if (x ~ /^(1|2|3|6)-/) { ng += log(nul); nn++; nmal += nm }
-      if (x ~ /^(1|2|3|5a|5b|6)-/) { gsum += log(ov > 100 ? ov : 100); gn++; tm += om; tb += ob; if (ov <= 100) warn = warn " " x }
+      hasBare = ((x "/bare") in time)
+      if (hasBare) {
+        ov = time[x "/verify"] - time[x "/bare"]
+        om = mal[x "/verify"] - mal[x "/bare"]
+        ob = byt[x "/verify"] - byt[x "/bare"]
+      }
+      hasNull = ((x "/null") in time)
+      nul = hasNull ? time[x "/null"] : -1
+      nm = hasNull ? mal[x "/null"] : -1
+      if (hasBare) printf "%-22s %10d %10d %10d | %9d %9d | %9d %9d %9d %9d\n", x, time[x "/verify"], time[x "/bare"], ov, om, ob, nul, nm, ((x "/parse") in time) ? time[x "/parse"] : -1, ((x "/cbor") in time) ? time[x "/cbor"] : -1
+      else printf "%-22s %10d %10s %10s | %9s %9s | %9d %9d %9d %9d\n", x, time[x "/verify"], "-", "-", "-", "-", nul, nm, ((x "/parse") in time) ? time[x "/parse"] : -1, ((x "/cbor") in time) ? time[x "/cbor"] : -1
+      if (x ~ /^(1|2|3|6)-/ && hasNull && nul > 0) { ng += log(nul); nn++; nmal += nm }
+      if (hasBare && x ~ /^(1|2|3|5a|5b|6)-/) { gsum += log(ov > 100 ? ov : 100); gn++; tm += om; tb += ob; if (ov <= 100) warn = warn " " x }
     }
     if (gn > 0) printf "\nPRIMARY geomean overhead ns over %d workloads: %.0f ; total overhead mallocs %d ; bytes %d%s\n", gn, exp(gsum / gn), tm, tb, (warn != "" ? " ; overhead <=100ns (floored):" warn : "")
     if (nn > 0) printf "NULL-CRYPTO geomean ns over %d workloads (crypto stubbed out, no noise from it): %.0f ; total mallocs %d\n", nn, exp(ng / nn), nmal
@@ -101,5 +107,5 @@ awk -F'\t' '
       printf "%-26s %11d %10.1f %9d %10d\n", k, time[k], size / time[k] * 1000, mal[k], byt[k]
     }
   }
-' "$out/samples.tsv"
-echo "samples: $out/samples.tsv"
+' "$samples"
+echo "samples: $samples"
