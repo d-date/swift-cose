@@ -123,7 +123,7 @@ jobs:
           swift --version
       - name: Test
         shell: pwsh
-        run: swift test
+        run: swift test -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
 
   android:
     timeout-minutes: 40
