@@ -164,6 +164,17 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: Never.self) { try claims.validateTime(at: at(700), leeway: 0) }
   }
 
+  @Test func aNonFiniteIssuedAtFailsTheTimeCheck() throws {
+    for date in [Double.nan, .infinity, -.infinity] {
+      var claims = CWTClaims()
+      claims.issuedAt = .fractional(date)
+      #expect(throws: CWTError.self) { try claims.validateTime(at: at(700)) }
+    }
+    var future = CWTClaims()
+    future.issuedAt = .integer(2000)
+    try future.validateTime(at: at(700))
+  }
+
   @Test func notBeforeBoundary() throws {
     let claims = claims(nbf: .integer(1000))
     #expect(throws: CWTError.notYetValid) { try claims.validateTime(at: at(999.9)) }
