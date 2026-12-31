@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: tryswift/setup-swift@v1.3.0
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
         with:
           swift-version: "6.4.4"
           swift-sdks: wasm
