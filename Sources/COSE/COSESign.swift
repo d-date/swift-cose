@@ -37,7 +37,9 @@ public struct COSESign: Hashable, Sendable {
   public let payload: Data?
   public let signatures: [COSESignature]
 
-  public init(headers: COSEHeaders, payload: Data?, signatures: [COSESignature]) {
+  /// Throws if `signatures` is empty.
+  public init(headers: COSEHeaders, payload: Data?, signatures: [COSESignature]) throws(COSEError) {
+    guard !signatures.isEmpty else { throw .invalidFormat("A COSE_Sign needs at least one signature") }
     self.headers = headers
     self.payload = payload
     self.signatures = signatures
@@ -135,6 +137,6 @@ public struct COSESign: Hashable, Sendable {
       )
       signatures.append(COSESignature(headers: headers, signature: try entry.signer.signature(over: message)))
     }
-    return COSESign(headers: body, payload: detach ? nil : payload, signatures: signatures)
+    return try COSESign(headers: body, payload: detach ? nil : payload, signatures: signatures)
   }
 }
