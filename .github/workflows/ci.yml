@@ -23,6 +23,45 @@ jobs:
       - name: Test
         run: swift test
 
+  macos:
+    timeout-minutes: 40
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        run: swift test
+      # ML-DSA needs iOS 26 and the like while the floor is iOS 16, so every
+      # platform has to compile its availability checks.
+      - name: Build for iOS, tvOS, watchOS and visionOS
+        run: |
+          for platform in iOS tvOS watchOS visionOS; do
+            for scheme in COSE CWT; do
+              xcodebuild build -quiet -scheme "$scheme" -destination "generic/platform=$platform"
+            done
+          done
+
+  api-breakage:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Diagnose API-breaking changes
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          tag=$(git tag --list --sort=-v:refname | awk '/^v?[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
+          case "${tag#v}" in
+            "" | 0.*)
+              echo "The newest release is ${tag:-not tagged yet}; SemVer lets 0.x break its API, so there is nothing to keep."
+              exit 0
+              ;;
+          esac
+          swift package diagnose-api-breaking-changes "$tag" --products COSE CWT
+
   wasi:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
