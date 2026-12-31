@@ -2,11 +2,7 @@ import Benchmark
 import COSE
 import Crypto
 
-#if canImport(FoundationEssentials)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+import Foundation
 
 /// Work and error counts per benchmark, printed to stderr when the process ends so that a
 /// benchmark that does nothing, or fails, shows.
