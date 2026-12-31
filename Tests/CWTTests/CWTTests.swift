@@ -149,7 +149,19 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     let claims = claims(exp: .integer(1000))
     try claims.validateTime(at: at(1009.9), leeway: 10)
     #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1010), leeway: 10) }
-    #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000), leeway: -10) }
+  }
+
+  @Test func invalidTimeAndLeewayFailClosed() {
+    let claims = claims(exp: .integer(1000), nbf: .integer(500))
+    for now in [Double.nan, .infinity, -.infinity] {
+      #expect(throws: CWTError.self) { try claims.validateTime(at: at(now)) }
+      #expect(throws: CWTError.self) { try CWTClaims().validateTime(at: at(now)) }
+    }
+    for leeway in [-10, -0.5, Double.nan, .infinity, -.infinity] {
+      #expect(throws: CWTError.self) { try claims.validateTime(at: at(700), leeway: leeway) }
+      #expect(throws: CWTError.self) { try CWTClaims().validateTime(at: at(700), leeway: leeway) }
+    }
+    #expect(throws: Never.self) { try claims.validateTime(at: at(700), leeway: 0) }
   }
 
   @Test func notBeforeBoundary() throws {
@@ -297,6 +309,26 @@ private typealias Verifier = CWT.Verifier
     #expect(try CWT(withTag) == cwt)
     #expect(try CWT(plain) == cwt)
     #expect(try CWT(decoding: cwt.encoded(cwtTagged: true)) == cwt)
+  }
+
+  @Test func cwtTagAlwaysCarriesTheCOSETag() throws {
+    let cwt = try CWT.signed(.claims(claims), using: P256.Signing.PrivateKey())
+    let encoded = cwt.encoded(cwtTagged: true, coseTagged: false)
+    #expect(encoded == cwt.encoded(cwtTagged: true))
+    #expect(try CWT(decoding: encoded) == cwt)
+    #expect(cwt.cborValue(cwtTagged: true, coseTagged: false).taggedValue(61)?.taggedValue(18) != nil)
+  }
+
+  @Test func decodingOptionsReachTheCOSEMessage() throws {
+    let strict = CBORDecodingOptions(allowsIndefiniteLength: false)
+    let sign1 = hex("84" + "44BF0126FF" + "A0F640")
+    let value = try CBORValue(decoding: sign1)
+    _ = try CWT(value, kind: .sign1)
+    #expect(throws: CWTError.self) { try CWT(value, kind: .sign1, options: strict) }
+    #expect(throws: CWTError.self) { try CWT(decoding: sign1, kind: .sign1, options: strict) }
+    let nested = Data(CBORValue.tagged(18, value).encoded)
+    _ = try CWTContent(plaintext: nested)
+    #expect(throws: CWTError.self) { try CWTContent(plaintext: nested, options: strict) }
   }
 
   @Test func untaggedCOSENeedsAKind() throws {
