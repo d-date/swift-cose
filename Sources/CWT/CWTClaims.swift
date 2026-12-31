@@ -10,9 +10,12 @@ import COSE
 /// NumericDate (RFC 8392 §2): seconds since 1970-01-01T00:00:00Z, as an integer
 /// or a floating-point number. The form read is the form written back.
 public enum CWTNumericDate: Hashable, Sendable {
+  /// Whole seconds, written as a CBOR integer.
   case integer(Int64)
+  /// Seconds as a floating-point number, written as a double-precision float.
   case fractional(Double)
 
+  /// The seconds as a `Double`; an integer beyond 2^53 loses precision.
   public var secondsSinceEpoch: Double {
     switch self {
     case .integer(let seconds): Double(seconds)
@@ -20,6 +23,7 @@ public enum CWTNumericDate: Hashable, Sendable {
     }
   }
 
+  /// The time as a `Date`.
   public var date: Date { Date(timeIntervalSince1970: secondsSinceEpoch) }
 
   /// An integer when `date` is a whole number of seconds, a floating-point number otherwise.
@@ -61,12 +65,19 @@ public enum CWTNumericDate: Hashable, Sendable {
 /// The registered claims are typed and checked when the set is read or built.
 /// Every other claim stays in the map as it came, so it survives a round trip.
 public struct CWTClaims: Hashable, Sendable {
+  /// Every claim, in the order read or set. It changes only through the typed properties and
+  /// ``set(_:for:)``.
   public private(set) var map: CBORMap
 
+  /// An empty Claims Set.
   public init() {
     map = CBORMap()
   }
 
+  /// Reads a Claims Set. Throws ``CWTError/invalidFormat(_:)`` for a non-map, a key that is not
+  /// an integer or a text string, or a registered claim (RFC 8392 §3.1) of the wrong type: `iss`
+  /// and `sub` text, `aud` text or a non-empty array of text, `exp`, `nbf` and `iat` a finite
+  /// NumericDate, `cti` bytes.
   public init(_ value: CBORValue) throws(CWTError) {
     guard let map = value.mapValue else { throw .invalidFormat("The Claims Set must be a CBOR map") }
     for entry in map {
@@ -76,6 +87,8 @@ public struct CWTClaims: Hashable, Sendable {
     self.map = map
   }
 
+  /// Decodes `data` and reads it as ``init(_:)`` does. Malformed CBOR throws
+  /// ``CWTError/invalidFormat(_:)``.
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     do {
       try self.init(try CBORValue(decoding: data, options: options))
@@ -86,14 +99,18 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
+  /// The Claims Set as a CBOR map.
   public var cborValue: CBORValue { .map(map) }
+  /// The Claims Set encoded as CBOR, its claims in map order.
   public var encoded: Data { cborValue.encoded }
 
+  /// `iss` (1). Setting `nil` removes the claim.
   public var issuer: String? {
     get { map[1]?.textValue }
     set { replace(1, newValue.map { .text($0) }) }
   }
 
+  /// `sub` (2). Setting `nil` removes the claim.
   public var subject: String? {
     get { map[2]?.textValue }
     set { replace(2, newValue.map { .text($0) }) }
@@ -117,21 +134,25 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
+  /// `exp` (4), the time from which the token is expired. Setting `nil` removes the claim.
   public var expirationTime: CWTNumericDate? {
     get { map[4].flatMap { CWTNumericDate(cbor: $0) } }
     set { replace(4, newValue?.cborValue) }
   }
 
+  /// `nbf` (5), the time before which the token is not valid. Setting `nil` removes the claim.
   public var notBefore: CWTNumericDate? {
     get { map[5].flatMap { CWTNumericDate(cbor: $0) } }
     set { replace(5, newValue?.cborValue) }
   }
 
+  /// `iat` (6), the time the token was issued. Setting `nil` removes the claim.
   public var issuedAt: CWTNumericDate? {
     get { map[6].flatMap { CWTNumericDate(cbor: $0) } }
     set { replace(6, newValue?.cborValue) }
   }
 
+  /// `cti` (7), the token's unique identifier. Setting `nil` removes the claim.
   public var cwtID: Data? {
     get { map[7]?.bytesValue }
     set { replace(7, newValue.map { .bytes($0) }) }

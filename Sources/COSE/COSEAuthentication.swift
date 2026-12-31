@@ -9,11 +9,17 @@ import Crypto
 /// Computes and checks COSE authentication tags (RFC 9053 §3). Conform a type
 /// from any package to add a MAC this one does not implement.
 public protocol COSEAuthenticator: Sendable {
+  /// The tag of `message` under `algorithm`. Throws ``COSEError/unsupportedAlgorithm(_:)`` for an
+  /// algorithm the key cannot use.
   func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data
+  /// Whether `tag` is the tag of `message` under `algorithm`, the message's `alg`. Throws as
+  /// ``authenticationCode(for:algorithm:)`` does, and returns `false` for a tag that does not match.
   func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool
 }
 
 extension COSEAuthenticator {
+  /// Computes the tag with ``authenticationCode(for:algorithm:)`` and compares it with `tag` in
+  /// constant time.
   public func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
     constantTimeEqual(tag, try authenticationCode(for: message, algorithm: algorithm))
   }
@@ -42,6 +48,10 @@ extension SymmetricKey: COSEAuthenticator {
     }
   }
 
+  /// The HMAC tag of `message`, truncated to 8 bytes for HMAC 256/64.
+  ///
+  /// Throws ``COSEError/invalidKey(_:)`` for a key shorter than the hash output, and
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not one of the four HMACs.
   public func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data {
     try requireMinimumLength(for: algorithm)
     return switch algorithm {
@@ -53,6 +63,8 @@ extension SymmetricKey: COSEAuthenticator {
     }
   }
 
+  /// Whether `tag` is the HMAC tag of `message`, compared in constant time. Throws as
+  /// ``authenticationCode(for:algorithm:)`` does.
   public func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
     try requireMinimumLength(for: algorithm)
     return switch algorithm {

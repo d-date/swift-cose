@@ -30,11 +30,17 @@ public enum COSEStructure {
     Writer.build(count: 4, context: "MAC", protectedBytes, externalAAD, payload)
   }
 
+  /// The `context` string of an `Enc_structure` (RFC 9052 §5.3).
   public enum EncryptionContext: Sendable {
+    /// `"Encrypt0"`, for the content of a COSE_Encrypt0.
     case encrypt0
+    /// `"Encrypt"`, for the content of a COSE_Encrypt.
     case encrypt
+    /// `"Enc_Recipient"`, for a recipient of a COSE_Encrypt that encrypts a key.
     case encryptRecipient
+    /// `"Mac_Recipient"`, for a recipient of a COSE_Mac that encrypts a key.
     case macRecipient
+    /// `"Rec_Recipient"`, for a recipient of a recipient that encrypts a key.
     case recipient
 
     fileprivate var name: StaticString {

@@ -67,6 +67,11 @@ extension COSEKey {
   }
 
   /// A MAC authenticator for the `k` of this key, bound by its `alg` and `key_ops`.
+  ///
+  /// Throws ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does. When it is used, the
+  /// authenticator throws ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`,
+  /// and ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `MAC create` or `MAC verify` for
+  /// the call, or the key is shorter than the algorithm needs.
   public func authenticator() throws(COSEError) -> any COSEAuthenticator {
     let key = try symmetricKey()
     let operations = keyOperations

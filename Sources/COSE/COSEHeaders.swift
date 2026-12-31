@@ -16,12 +16,18 @@ import CBOR
 /// A label may sit in one bucket only, labels are integers or text strings,
 /// and `crit` (RFC 9052 §3.1) is checked when the value is made.
 public struct COSEHeaders: Hashable, Sendable {
+  /// The protected bucket as the byte string it was read from or encoded to.
   public let protectedBytes: Data
+  /// The protected bucket decoded; empty for a zero-length byte string.
   public let protected: CBORMap
+  /// The unprotected bucket.
   public let unprotected: CBORMap
 
   /// Reads headers as they came off the wire.
   /// `options` bound the decoding of the protected map as they bound the message around it.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` when `protectedBytes` is not empty and does not decode
+  /// to a map, or as ``init(protected:unprotected:)`` does.
   public init(protectedBytes: Data, unprotected: CBORMap, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     var protected = CBORMap()
     if !protectedBytes.isEmpty {
@@ -41,6 +47,10 @@ public struct COSEHeaders: Hashable, Sendable {
   }
 
   /// Builds headers; an empty protected map is written as a zero-length byte string.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` for a label that is not an integer or a text string,
+  /// a label in both buckets, both `IV` and `Partial IV`, an unprotected `crit`, or a `crit` that is
+  /// not a non-empty array of labels present in the protected bucket.
   public init(protected: CBORMap = CBORMap(), unprotected: CBORMap = CBORMap()) throws(COSEError) {
     try Self.validate(protected: protected, unprotected: unprotected)
     self.protectedBytes = protected.isEmpty ? Data() : CBORValue.map(protected).encoded
@@ -64,6 +74,9 @@ public struct COSEHeaders: Hashable, Sendable {
   /// The `alg` parameter. A signature or MAC is only as trustworthy as its
   /// algorithm, so by default it must be protected; pass `false` to also read it
   /// from the unprotected bucket.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` when `alg` is missing from the buckets read, or is not
+  /// an integer or a text string.
   public func algorithm(requireProtected: Bool = true) throws(COSEError) -> COSEAlgorithm {
     let label = COSELabel.algorithm.cborValue
     guard let value = protected[label] ?? (requireProtected ? nil : unprotected[label]) else {
@@ -75,8 +88,11 @@ public struct COSEHeaders: Hashable, Sendable {
     return algorithm
   }
 
+  /// `kid` from either bucket; `nil` when absent or not a byte string.
   public var keyID: Data? { self[.keyID]?.bytesValue }
+  /// `IV` from either bucket; `nil` when absent or not a byte string.
   public var iv: Data? { self[.iv]?.bytesValue }
+  /// `Partial IV` from either bucket; `nil` when absent or not a byte string.
   public var partialIV: Data? { self[.partialIV]?.bytesValue }
 
   /// The labels `crit` lists; empty without `crit`.

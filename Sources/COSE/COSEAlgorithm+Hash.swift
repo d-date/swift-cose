@@ -9,13 +9,20 @@ import Crypto
 
 /// The hash algorithms of RFC 9054.
 extension COSEAlgorithm {
+  /// SHA-1 (-14), Filter Only (see ``isFilterOnly``).
   public static let sha1: COSEAlgorithm = -14
+  /// SHA-256/64 (-15): SHA-256 truncated to 8 bytes, Filter Only (see ``isFilterOnly``).
   public static let sha256Truncated64: COSEAlgorithm = -15
+  /// SHA-256 (-16).
   public static let sha256: COSEAlgorithm = -16
+  /// SHA-512/256 (-17): the SHA-512/t variant with a 256-bit output (FIPS 180-4), not a
+  /// truncated SHA-512.
   public static let sha512Truncated256: COSEAlgorithm = -17
   /// SHAKE128 with a 256-bit output.
   public static let shake128: COSEAlgorithm = -18
+  /// SHA-384 (-43).
   public static let sha384: COSEAlgorithm = -43
+  /// SHA-512 (-44).
   public static let sha512: COSEAlgorithm = -44
   /// SHAKE256 with a 512-bit output.
   public static let shake256: COSEAlgorithm = -45
