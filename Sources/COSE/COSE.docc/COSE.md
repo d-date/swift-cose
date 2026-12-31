@@ -1,0 +1,86 @@
+# ``COSE``
+
+Sign, MAC and read COSE messages (RFC 9052, RFC 9053) with swift-crypto keys.
+
+## Overview
+
+COSE encodes with [swift-cbor](https://github.com/d-date/swift-cbor) and does its cryptography with [swift-crypto](https://github.com/apple/swift-crypto).
+
+```swift
+import COSE
+import Crypto
+
+let key = P256.Signing.PrivateKey()
+let message = try COSESign1.sign(payload: Data("hello".utf8), using: key)
+let bytes = message.encoded()                       // tag 18
+
+let received = try COSESign1(decoding: bytes)
+try received.verify(using: key.publicKey)           // throws when the signature does not match
+```
+
+Each message reads with or without its tag and writes either way. ``COSEHeaders`` keeps the protected bucket as the bytes it was read from, since those bytes are what a signature or MAC covers. `sign` and `authenticate` put `alg` in the protected header. `verify` takes `allowedAlgorithms` and refuses an `alg` outside it before it checks any signature or tag.
+
+ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-DSA-87 sign and verify with swift-crypto keys, and a key only takes the algorithms of its own curve. HMAC uses `SymmetricKey` and compares tags in constant time. On Apple platforms ML-DSA needs iOS 26, macOS 26 and the like.
+
+``COSEKey`` and ``COSEKeySet`` read and write EC2, OKP, AKP and symmetric keys, and keep every parameter they do not know. ``COSEKey`` also makes a signer, verifier or authenticator that honours the key's `alg` and `key_ops`.
+
+``COSEEncrypt0`` and ``COSEEncrypt`` read and write the structure only. This package does no content encryption yet.
+
+### Extending
+
+Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, or to ``COSEAuthenticator``, to plug in.
+
+```swift
+extension COSEAlgorithm { static let esb256: COSEAlgorithm = -261 }
+
+extension BrainpoolP256PublicKey: COSEVerifier {
+  public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
+    guard algorithm == .esb256 || algorithm == .es256 else { throw .unsupportedAlgorithm(algorithm) }
+    return verify(signature, message)
+  }
+}
+```
+
+## Topics
+
+### Messages
+
+- ``COSESign1``
+- ``COSESign``
+- ``COSESignature``
+- ``COSEMac0``
+- ``COSEMac``
+- ``COSEEncrypt0``
+- ``COSEEncrypt``
+- ``COSERecipient``
+
+### Headers and Structures
+
+- ``COSEHeaders``
+- ``COSEStructure``
+- ``COSECertHash``
+
+### Identifiers
+
+- ``COSEAlgorithm``
+- ``COSELabel``
+- ``COSEKeyType``
+- ``COSECurve``
+- ``COSEKeyOperation``
+- ``COSEIdentifier``
+
+### Keys
+
+- ``COSEKey``
+- ``COSEKeySet``
+
+### Signing and MACs
+
+- ``COSESigner``
+- ``COSEVerifier``
+- ``COSEDeclaredSigner``
+- ``COSEAuthenticator``
+
+### Errors
+
+- ``COSEError``
