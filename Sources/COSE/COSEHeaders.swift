@@ -108,6 +108,11 @@ public struct COSEHeaders: Hashable, Sendable {
     for entry in unprotected {
       guard COSELabel(cbor: entry.key) != nil else { throw .invalidFormat("Header labels must be integers or text strings") }
     }
+    let iv = COSELabel.iv.cborValue
+    let partialIV = COSELabel.partialIV.cborValue
+    if (protected[iv] ?? unprotected[iv]) != nil, (protected[partialIV] ?? unprotected[partialIV]) != nil {
+      throw .invalidFormat("IV and Partial IV must not both be present")
+    }
     let critical = COSELabel.critical.cborValue
     if unprotected[critical] != nil { throw .invalidFormat("crit must be protected") }
     if let value = protected[critical] {

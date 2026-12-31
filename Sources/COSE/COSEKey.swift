@@ -246,27 +246,21 @@ public struct COSEKey: Hashable, Sendable {
   public func p256PrivateKey() throws(COSEError) -> P256.Signing.PrivateKey {
     let d = try privateScalar(.p256, size: 32)
     let key = try Self.key { try P256.Signing.PrivateKey(rawRepresentation: d) }
-    if self[Self.xLabel] != nil, try p256PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
-      throw .invalidKey("d does not match x and y")
-    }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 32)
     return key
   }
 
   public func p384PrivateKey() throws(COSEError) -> P384.Signing.PrivateKey {
     let d = try privateScalar(.p384, size: 48)
     let key = try Self.key { try P384.Signing.PrivateKey(rawRepresentation: d) }
-    if self[Self.xLabel] != nil, try p384PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
-      throw .invalidKey("d does not match x and y")
-    }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 48)
     return key
   }
 
   public func p521PrivateKey() throws(COSEError) -> P521.Signing.PrivateKey {
     let d = try privateScalar(.p521, size: 66)
     let key = try Self.key { try P521.Signing.PrivateKey(rawRepresentation: d) }
-    if self[Self.xLabel] != nil, try p521PublicKey().rawRepresentation != key.publicKey.rawRepresentation {
-      throw .invalidKey("d does not match x and y")
-    }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 66)
     return key
   }
 
@@ -344,6 +338,25 @@ public struct COSEKey: Hashable, Sendable {
       return (Data([0x04]) + x + y, false)
     case .bool(let odd)?:
       return (Data([odd ? 0x03 : 0x02]) + x, true)
+    default:
+      throw .invalidKey("y must be a \(size)-byte string or a boolean")
+    }
+  }
+
+  /// Compares the `x` and `y` that are present with the public key derived from `d`.
+  /// Private keys need only `d` (RFC 9053 §7.1.1), so an absent coordinate is not an error.
+  private func requireCoordinates(match raw: Data, size: Int) throws(COSEError) {
+    let derivedY = raw.suffix(size)
+    if let x = self[Self.xLabel] {
+      guard x.bytesValue == Data(raw.prefix(size)) else { throw .invalidKey("d does not match x") }
+    }
+    switch self[Self.yLabel] {
+    case nil:
+      break
+    case .bytes(let y)?:
+      guard y == Data(derivedY) else { throw .invalidKey("d does not match y") }
+    case .bool(let odd)?:
+      guard odd == ((derivedY.last ?? 0) & 1 == 1) else { throw .invalidKey("d does not match y") }
     default:
       throw .invalidKey("y must be a \(size)-byte string or a boolean")
     }
