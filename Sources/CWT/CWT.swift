@@ -149,6 +149,10 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// The key material that checks the message.
+  ///
+  /// A minor release may add cases, so a `switch` over this type outside the package needs
+  /// an `@unknown default`.
+  @nonexhaustive
   public enum Verifier: Sendable {
     /// For COSE_Sign1 and COSE_Sign.
     case signature(any COSEVerifier)
