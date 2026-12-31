@@ -1,0 +1,48 @@
+import COSE
+import Crypto
+import Foundation
+
+private enum Keys {
+  static let verifier = P256.Signing.PrivateKey().publicKey
+  static let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
+}
+
+#if FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+  @c(LLVMFuzzerTestOneInput)
+#endif
+public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
+  let bytes = Data(bytes: data, count: size)
+
+  func roundTrip<Message: Hashable>(_ parse: (Data) throws -> Message, _ encode: (Message) -> Data) {
+    guard let message = try? parse(bytes) else { return }
+    let encoded = encode(message)
+    guard let again = try? parse(encoded), again == message, encode(again) == encoded else {
+      preconditionFailure("Re-encoding \(bytes as NSData) did not parse back to the same message")
+    }
+  }
+
+  roundTrip({ try COSESign1(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSESign(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSEMac0(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSEMac(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSEEncrypt0(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSEEncrypt(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSEKey(decoding: $0) }, { $0.encoded })
+  roundTrip({ try COSEKeySet(decoding: $0) }, { $0.encoded })
+
+  if let message = try? COSESign1(decoding: bytes) {
+    _ = try? message.verify(using: Keys.verifier, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
+  }
+  if let message = try? COSEMac0(decoding: bytes) {
+    _ = try? message.verify(using: Keys.authenticator, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
+  }
+  if let key = try? COSEKey(decoding: bytes) {
+    _ = try? key.p256PublicKey()
+    _ = try? key.p384PublicKey()
+    _ = try? key.p521PublicKey()
+    _ = try? key.p256PrivateKey()
+    _ = try? key.ed25519PublicKey()
+    _ = try? key.symmetricKey()
+  }
+  return 0
+}

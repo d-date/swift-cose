@@ -1,0 +1,129 @@
+import CBOR
+
+#if canImport(FoundationEssentials)
+  import FoundationEssentials
+#else
+  import Foundation
+#endif
+
+/// The protected and unprotected header buckets of one COSE structure (RFC 9052 §3).
+///
+/// The protected bucket keeps the byte string it was read from, because that
+/// byte string is what a signature or MAC covers; re-encoding the decoded map
+/// can differ from what the sender signed. An empty bucket is the zero-length
+/// byte string, and `h'A0'` (an empty map) is accepted when reading.
+///
+/// A label may sit in one bucket only, labels are integers or text strings,
+/// and `crit` (RFC 9052 §3.1) is checked when the value is made.
+public struct COSEHeaders: Hashable, Sendable {
+  public let protectedBytes: Data
+  public let protected: CBORMap
+  public let unprotected: CBORMap
+
+  /// Reads headers as they came off the wire.
+  public init(protectedBytes: Data, unprotected: CBORMap) throws(COSEError) {
+    var protected = CBORMap()
+    if !protectedBytes.isEmpty {
+      guard let map = try decodeCBOR(protectedBytes).mapValue else {
+        throw .invalidFormat("The protected header must wrap a map")
+      }
+      protected = map
+    }
+    try Self.validate(protected: protected, unprotected: unprotected)
+    self.protectedBytes = protectedBytes
+    self.protected = protected
+    self.unprotected = unprotected
+  }
+
+  /// Builds headers; an empty protected map is written as a zero-length byte string.
+  public init(protected: CBORMap = CBORMap(), unprotected: CBORMap = CBORMap()) throws(COSEError) {
+    try Self.validate(protected: protected, unprotected: unprotected)
+    self.protectedBytes = protected.isEmpty ? Data() : CBORValue.map(protected).encoded
+    self.protected = protected
+    self.unprotected = unprotected
+  }
+
+  /// The protected bytes that Sig_structure, MAC_structure and Enc_structure
+  /// carry: the received bytes, except that an empty map counts as the
+  /// zero-length byte string RFC 9052 §3 writes for it, so a sender that wrote
+  /// `h'A0'` and one that wrote `h''` are covered by the same bytes.
+  public var signedProtectedBytes: Data {
+    protected.isEmpty ? Data() : protectedBytes
+  }
+
+  /// The value under `label`, from the protected bucket or else the unprotected one.
+  public subscript(label: COSELabel) -> CBORValue? {
+    protected[label.cborValue] ?? unprotected[label.cborValue]
+  }
+
+  /// The `alg` parameter. A signature or MAC is only as trustworthy as its
+  /// algorithm, so by default it must be protected; pass `false` to also read it
+  /// from the unprotected bucket.
+  public func algorithm(requireProtected: Bool = true) throws(COSEError) -> COSEAlgorithm {
+    let label = COSELabel.algorithm.cborValue
+    guard let value = protected[label] ?? (requireProtected ? nil : unprotected[label]) else {
+      throw .invalidFormat(requireProtected ? "Missing alg in the protected header" : "Missing alg")
+    }
+    guard let algorithm = COSEAlgorithm(cbor: value) else {
+      throw .invalidFormat("alg must be an integer or a text string")
+    }
+    return algorithm
+  }
+
+  public var keyID: Data? { self[.keyID]?.bytesValue }
+  public var iv: Data? { self[.iv]?.bytesValue }
+  public var partialIV: Data? { self[.partialIV]?.bytesValue }
+
+  /// The labels `crit` lists; empty without `crit`.
+  public var criticalLabels: [COSELabel] {
+    (protected[COSELabel.critical.cborValue]?.arrayValue ?? []).compactMap { COSELabel(cbor: $0) }
+  }
+
+  /// Refuses headers that list a critical label outside `understood` (RFC 9052 §3.1). `alg` and
+  /// `crit`, which this package processes itself, are always understood.
+  public func requireUnderstood(_ understood: Set<COSELabel>) throws(COSEError) {
+    for label in criticalLabels where label != .algorithm && label != .critical && !understood.contains(label) {
+      throw .criticalHeaderNotUnderstood(label)
+    }
+  }
+
+  /// `[protected, unprotected]` as they sit at the head of every COSE array.
+  var cborValues: [CBORValue] { [.bytes(protectedBytes), .map(unprotected)] }
+
+  init(_ array: [CBORValue]) throws(COSEError) {
+    guard let protectedBytes = array[0].bytesValue else {
+      throw .invalidFormat("The protected header must be a byte string")
+    }
+    guard let unprotected = array[1].mapValue else {
+      throw .invalidFormat("The unprotected header must be a map")
+    }
+    try self.init(protectedBytes: protectedBytes, unprotected: unprotected)
+  }
+
+  private static func validate(protected: CBORMap, unprotected: CBORMap) throws(COSEError) {
+    for entry in protected {
+      guard COSELabel(cbor: entry.key) != nil else { throw .invalidFormat("Header labels must be integers or text strings") }
+      if unprotected[entry.key] != nil { throw .invalidFormat("A header label is in both buckets") }
+    }
+    for entry in unprotected {
+      guard COSELabel(cbor: entry.key) != nil else { throw .invalidFormat("Header labels must be integers or text strings") }
+    }
+    let iv = COSELabel.iv.cborValue
+    let partialIV = COSELabel.partialIV.cborValue
+    if (protected[iv] ?? unprotected[iv]) != nil, (protected[partialIV] ?? unprotected[partialIV]) != nil {
+      throw .invalidFormat("IV and Partial IV must not both be present")
+    }
+    let critical = COSELabel.critical.cborValue
+    if unprotected[critical] != nil { throw .invalidFormat("crit must be protected") }
+    if let value = protected[critical] {
+      guard let labels = value.arrayValue, !labels.isEmpty else {
+        throw .invalidFormat("crit must be a non-empty array")
+      }
+      for label in labels {
+        guard COSELabel(cbor: label) != nil, protected[label] != nil else {
+          throw .invalidFormat("crit lists a label that is not in the protected header")
+        }
+      }
+    }
+  }
+}
