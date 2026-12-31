@@ -24,7 +24,11 @@ names=$(swift package benchmark list 2>/dev/null | grep -E '^[0-9]+[ab]?-[A-Za-z
 
 : >"$samples"
 for sweep in $(seq "$repeat"); do
-  for name in $names; do
+  order="$names"
+  if [ $((sweep % 2)) -eq 0 ]; then
+    order=$(awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }' <<<"$names")
+  fi
+  for name in $order; do
     log="$out/run.log"
     swift package --allow-writing-to-directory "$out" benchmark --quiet --filter "^$name\$" \
       --format influx --time-units nanoseconds --path "$out" >"$log" 2>&1 || {
