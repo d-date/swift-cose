@@ -8,9 +8,12 @@ import CBOR
 
 /// COSE_Signature (RFC 9052 §4.1), `[protected, unprotected, signature]`.
 public struct COSESignature: Hashable, Sendable {
+  /// The signer's own headers, where its `alg` sits.
   public let headers: COSEHeaders
+  /// The signature, in the form the algorithm defines (RFC 9053 §2).
   public let signature: Data
 
+  /// A signature from its parts, as they are.
   public init(headers: COSEHeaders, signature: Data) {
     self.headers = headers
     self.signature = signature
@@ -30,14 +33,18 @@ public struct COSESignature: Hashable, Sendable {
 
 /// COSE_Sign (RFC 9052 §4.1), `[protected, unprotected, payload, [+ COSE_Signature]]`.
 public struct COSESign: Hashable, Sendable {
+  /// The CBOR tag of COSE_Sign (RFC 9052 §2).
   public static let tag: UInt64 = 98
 
+  /// The body headers, shared by every signature.
   public let headers: COSEHeaders
   /// `nil` for a detached payload.
   public let payload: Data?
+  /// The signatures, at least one.
   public let signatures: [COSESignature]
 
-  /// Throws if `signatures` is empty.
+  /// A message from its parts, as they are. Throws ``COSEError/invalidFormat(_:)`` if `signatures`
+  /// is empty.
   public init(headers: COSEHeaders, payload: Data?, signatures: [COSESignature]) throws(COSEError) {
     guard !signatures.isEmpty else { throw .invalidFormat("A COSE_Sign needs at least one signature") }
     self.headers = headers
@@ -46,6 +53,10 @@ public struct COSESign: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 98.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` for another tag, the wrong shape or element types, no
+  /// signatures, a tagged COSE_Signature, or headers that
+  /// ``COSEHeaders/init(protectedBytes:unprotected:options:)`` refuses.
   public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Sign", counts: 4...4)
     headers = try COSEHeaders(array, options: options)
@@ -59,10 +70,13 @@ public struct COSESign: Hashable, Sendable {
     self.signatures = signatures
   }
 
+  /// Decodes `data` and reads it as ``init(_:options:)`` does. Malformed CBOR throws
+  /// ``COSEError/invalidFormat(_:)``.
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
+  /// The message as CBOR, wrapped in tag 98 unless `tagged` is `false`.
   public func cborValue(tagged: Bool = true) -> CBORValue {
     COSEParsing.wrap(
       headers.cborValues + [COSEParsing.optional(payload), .array(signatures.map(\.cborValue))],
@@ -71,11 +85,15 @@ public struct COSESign: Hashable, Sendable {
     )
   }
 
+  /// The message encoded as CBOR, with tag 98 unless `tagged` is `false`.
   public func encoded(tagged: Bool = true) -> Data {
     cborValue(tagged: tagged).encoded
   }
 
   /// The `Sig_structure` bytes for `signatures[index]`.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` for an index with no signature, when the payload is
+  /// detached and `detachedPayload` is `nil`, or when both are present.
   public func toBeSigned(forSignatureAt index: Int, externalAAD: Data = Data(), detachedPayload: Data? = nil) throws(COSEError) -> Data {
     guard signatures.indices.contains(index) else { throw .invalidFormat("No signature at index \(index)") }
     return COSEStructure.signature(
@@ -87,6 +105,12 @@ public struct COSESign: Hashable, Sendable {
   }
 
   /// Checks `signatures[index]`, throwing ``COSEError/verificationFailed`` when it does not match.
+  /// The other signatures are not looked at; the caller decides how many must pass.
+  ///
+  /// The parameters are those of ``COSESign1/verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
+  /// `alg` is read from the signature's headers, and `crit` is checked in both the body's and the
+  /// signature's. Throws as that method does, and ``COSEError/invalidFormat(_:)`` as
+  /// ``toBeSigned(forSignatureAt:externalAAD:detachedPayload:)`` does.
   public func verifySignature(
     at index: Int,
     using verifier: some COSEVerifier,
@@ -106,10 +130,14 @@ public struct COSESign: Hashable, Sendable {
 
   /// One signer of a new COSE_Sign, with its own headers.
   public struct Signer: Sendable {
+    /// The key that signs; its `algorithm` goes into this signature's `alg`.
     public var signer: any COSESigner
+    /// This signature's protected header, before `alg` is added.
     public var protected: CBORMap
+    /// This signature's unprotected header.
     public var unprotected: CBORMap
 
+    /// A signer with its own headers.
     public init(_ signer: any COSESigner, protected: CBORMap = CBORMap(), unprotected: CBORMap = CBORMap()) {
       self.signer = signer
       self.protected = protected
@@ -117,6 +145,14 @@ public struct COSESign: Hashable, Sendable {
     }
   }
 
+  /// Signs `payload` once per entry of `signers`, each with its own headers; `payload` is left out
+  /// of the message when `detach` is set. Each signature gets its signer's `alg` as
+  /// ``COSESign1/sign(payload:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``
+  /// adds it; `protected` and `unprotected` are the body headers.
+  ///
+  /// Throws ``COSEError/invalidFormat(_:)`` for no signers, an `alg` that is not its signer's, or
+  /// headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, and whatever a signer
+  /// throws: ``COSEError/invalidKey(_:)`` for the swift-crypto signers.
   public static func sign(
     payload: Data,
     protected: CBORMap = CBORMap(),

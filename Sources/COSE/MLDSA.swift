@@ -9,8 +9,12 @@ import Crypto
 /// ML-DSA for COSE (RFC 9964). The context string is always empty (§5) and
 /// HashML-DSA is not used (§7.2).
 extension COSEAlgorithm {
+  /// ML-DSA-44 (-48). Recognised only: swift-crypto has no ML-DSA-44, so nothing here signs or
+  /// verifies it.
   public static let mldsa44: COSEAlgorithm = -48
+  /// ML-DSA-65 (-49). `MLDSA65` keys sign and verify it.
   public static let mldsa65: COSEAlgorithm = -49
+  /// ML-DSA-87 (-50). `MLDSA87` keys sign and verify it.
   public static let mldsa87: COSEAlgorithm = -50
 }
 
@@ -24,6 +28,7 @@ private func mldsaSigned(_ body: () throws -> Data) throws(COSEError) -> Data {
 
 // ML-DSA-44 is recognized but not implemented: swift-crypto has no MLDSA44.
 
+/// Signs ML-DSA-65 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA65.PrivateKey: COSESigner {
   public var algorithm: COSEAlgorithm { .mldsa65 }
@@ -32,6 +37,7 @@ extension MLDSA65.PrivateKey: COSESigner {
   }
 }
 
+/// Signs ML-DSA-87 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA87.PrivateKey: COSESigner {
   public var algorithm: COSEAlgorithm { .mldsa87 }
@@ -40,16 +46,22 @@ extension MLDSA87.PrivateKey: COSESigner {
   }
 }
 
+/// Verifies ML-DSA-65 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA65.PublicKey: COSEVerifier {
+  /// Whether `signature` is a valid ML-DSA-65 signature over `message` with an empty context
+  /// string. Throws ``COSEError/unsupportedAlgorithm(_:)`` unless `algorithm` is ML-DSA-65.
   public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
     guard algorithm == .mldsa65 else { throw .unsupportedAlgorithm(algorithm) }
     return isValidSignature(signature, for: message)
   }
 }
 
+/// Verifies ML-DSA-87 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA87.PublicKey: COSEVerifier {
+  /// Whether `signature` is a valid ML-DSA-87 signature over `message` with an empty context
+  /// string. Throws ``COSEError/unsupportedAlgorithm(_:)`` unless `algorithm` is ML-DSA-87.
   public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
     guard algorithm == .mldsa87 else { throw .unsupportedAlgorithm(algorithm) }
     return isValidSignature(signature, for: message)
