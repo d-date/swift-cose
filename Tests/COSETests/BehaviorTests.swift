@@ -179,6 +179,9 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let message = try COSESign1.sign(payload: payload, protected: [2: [100], 100: true], using: key)
     #expect(throws: COSEError.criticalHeaderNotUnderstood(100)) { try message.verify(using: key.publicKey) }
     try message.verify(using: key.publicKey, understoodCriticalLabels: [100])
+    let selfListed = try COSESign1.sign(payload: payload, protected: [2: [2]], using: key)
+    try selfListed.verify(using: key.publicKey)
+    try COSEHeaders(protected: [1: -7, 2: [1, 2]]).requireUnderstood([])
   }
 
   @Test func signWithSeveralSigners() throws {
@@ -254,8 +257,19 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let encrypt0 = COSEEncrypt0(headers: headers, ciphertext: nil)
     #expect(try COSEEncrypt0(decoding: encrypt0.encoded()) == encrypt0)
     let nested = COSERecipient(headers: headers, ciphertext: nil, recipients: [COSERecipient(headers: headers, ciphertext: Data([1]))])
-    let encrypt = COSEEncrypt(headers: headers, ciphertext: Data([2]), recipients: [nested])
+    let encrypt = try COSEEncrypt(headers: headers, ciphertext: Data([2]), recipients: [nested])
     #expect(try COSEEncrypt(decoding: encrypt.encoded(tagged: false)) == encrypt)
+  }
+
+  @Test func listsThatMustNotBeEmptyAreRefusedWhenBuilt() throws {
+    let headers = try COSEHeaders(protected: [1: 1])
+    #expect(throws: COSEError.self) { try COSESign(headers: headers, payload: payload, signatures: []) }
+    #expect(throws: COSEError.self) { try COSEMac(headers: headers, payload: payload, authenticationTag: Data([1]), recipients: []) }
+    #expect(throws: COSEError.self) { try COSEEncrypt(headers: headers, ciphertext: nil, recipients: []) }
+    let leaf = COSERecipient(headers: headers, ciphertext: Data([1]), recipients: [])
+    #expect(leaf.recipients == nil)
+    let encrypt = try COSEEncrypt(headers: headers, ciphertext: nil, recipients: [leaf])
+    #expect(try COSEEncrypt(decoding: encrypt.encoded()) == encrypt)
   }
 }
 
