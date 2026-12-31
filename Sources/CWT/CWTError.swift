@@ -13,15 +13,18 @@ public enum CWTError: Error, Hashable, Sendable {
   ///
   /// Thrown by the ``CWT``, ``CWTClaims`` and ``CWTContent`` readers, by
   /// ``CWTClaims/set(_:for:)`` for a registered claim of the wrong type, by
-  /// ``CWT/validatedClaims(using:options:at:leeway:)`` for a nested CWT, and by
-  /// ``CWTClaims/validateTime(at:leeway:)`` for a time, leeway or `iat` that is not finite.
+  /// ``CWT/verifiedContent(using:options:)`` and ``CWT/validatedClaims(using:options:at:leeway:)``
+  /// when the verified payload is not a valid Claims Set or nested CWT, by `validatedClaims` for a
+  /// nested CWT, and by ``CWTClaims/validateTime(at:leeway:)`` and `validatedClaims` for a time or
+  /// `iat` that is not finite, or a leeway that is not finite or is negative.
   case invalidFormat(String)
   /// The COSE layer failed: a malformed message or header, or a signature or MAC that does not match.
   ///
-  /// Thrown by the ``CWT`` readers for a malformed COSE message, by
-  /// ``CWT/verifiedContent(using:options:)`` and ``CWT/validatedClaims(using:options:at:leeway:)``
-  /// when the COSE check fails, the message is encrypted or the verifier does not fit its kind,
-  /// and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)`` and
+  /// Thrown by the ``CWT`` readers for a malformed COSE message, by the ``CWTContent`` reader for
+  /// a malformed nested one, by ``CWT/verifiedContent(using:options:)`` and
+  /// ``CWT/validatedClaims(using:options:at:leeway:)`` when the COSE check fails, the message is
+  /// encrypted, the verifier does not fit its kind or the verified payload is a malformed nested
+  /// message, and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)`` and
   /// ``CWT/authenticated(_:algorithm:protected:unprotected:externalAAD:detach:using:)``.
   case cose(COSEError)
   /// `exp` is not in the future of the time given to the check.

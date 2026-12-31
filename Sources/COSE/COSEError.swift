@@ -18,12 +18,14 @@ public enum COSEError: Error, Hashable, Sendable {
   /// The input is not a valid COSE structure, header or key.
   ///
   /// Thrown by the `init(_:)` and `init(decoding:)` readers, by ``COSEHeaders`` and the
-  /// message builders for headers they refuse, and by `verify` when the payload is detached
-  /// and none is passed, or one is passed for a message that carries its own.
+  /// message builders for headers they refuse, by `verify` and `verifySignature(at:)` when `alg`
+  /// is missing or not protected, or when the payload is detached and none is passed, or one is
+  /// passed for a message that carries its own, and by `verifySignature(at:)` for an index with
+  /// no signature.
   case invalidFormat(String)
-  /// The signer, verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
+  /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
   ///
-  /// Thrown by `verify`, `verifySignature(at:)`, `sign` and `authenticate` before any signature
+  /// Thrown by `verify`, `verifySignature(at:)` and `authenticate` before any signature
   /// or tag is computed (a ``COSEKey`` whose `alg` names another algorithm counts), by
   /// ``COSEKey/signer()`` and ``COSEKey/verifier()`` for an algorithm this platform lacks, and by
   /// ``COSEAlgorithm/digest(of:)`` for an algorithm that is not a hash.
@@ -37,8 +39,9 @@ public enum COSEError: Error, Hashable, Sendable {
   ///
   /// Thrown by the ``COSEKey`` accessors, ``COSEKey/signer()``, ``COSEKey/verifier()`` and
   /// ``COSEKey/authenticator()`` for a missing or mismatched parameter or a `key_ops` that forbids
-  /// the operation (an authenticator checks `key_ops` when it is used), and by `authenticate` and
-  /// `verify` for an HMAC key shorter than its algorithm needs.
+  /// the operation (an authenticator checks `key_ops` when it is used), by `authenticate` and
+  /// `verify` for an HMAC key shorter than its algorithm needs, and by `sign` when the key fails
+  /// to sign.
   case invalidKey(String)
   /// A critical header parameter (RFC 9052 §3.1) that the caller did not say it understands.
   ///
