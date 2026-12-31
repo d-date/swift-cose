@@ -6,6 +6,10 @@ Read, build and check CBOR Web Tokens (RFC 8392) on top of COSE.
 
 ```swift
 import CWT
+import Crypto
+import Foundation
+
+let key = P256.Signing.PrivateKey()
 
 var claims = CWTClaims()
 claims.issuer = "coap://as.example.com"

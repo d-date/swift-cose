@@ -9,6 +9,7 @@ COSE encodes with [swift-cbor](https://github.com/d-date/swift-cbor) and does it
 ```swift
 import COSE
 import Crypto
+import Foundation
 
 let key = P256.Signing.PrivateKey()
 let message = try COSESign1.sign(payload: Data("hello".utf8), using: key)
