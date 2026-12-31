@@ -146,13 +146,15 @@ public struct CWTClaims: Hashable, Sendable {
   }
 
   /// Checks `exp` and `nbf` against `now`, allowing `leeway` seconds of clock difference
-  /// either way. The token is expired from `exp` on. A claim date, `now` or `leeway`
-  /// that is not a finite number, and a negative `leeway`, fail the check.
+  /// either way. The token is expired from `exp` on. An `exp`, `nbf` or `iat`, `now` or
+  /// `leeway` that is not a finite number, and a negative `leeway`, fail the check; `iat`
+  /// is not compared with `now`.
   public func validateTime(at now: Date, leeway: TimeInterval = 0) throws(CWTError) {
     let seconds = now.timeIntervalSince1970
     guard seconds.isFinite else { throw .invalidFormat("The time to check against is not finite") }
     guard leeway.isFinite, leeway >= 0 else { throw .invalidFormat("The leeway must be finite and not negative") }
     let slack = leeway
+    if let raw = map[6], CWTNumericDate(cbor: raw) == nil { throw .invalidFormat("iat is not a finite NumericDate") }
     if let raw = map[4] {
       guard let expiration = CWTNumericDate(cbor: raw), seconds < expiration.secondsSinceEpoch + slack else { throw .expired }
     }
