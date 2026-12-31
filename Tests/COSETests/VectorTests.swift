@@ -141,6 +141,8 @@ import Testing
 
   private func runMAC(_ folder: String) throws -> Tally {
     var tally = Tally(folder: folder)
+    // The examples include HMAC 256/64, which verify refuses unless it is listed.
+    let allowed: Set<COSEAlgorithm> = [.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512]
     for vector in try Vector.all(in: folder) {
       let body = macBody(vector)
       let key = try coseKey(fromJWK: (body["recipients"] as! [JSON])[0]["key"] as! JSON).symmetricKey()
@@ -150,14 +152,14 @@ import Testing
       do {
         if vector.input["mac0"] != nil {
           let message = try COSEMac0(decoding: bytes)
-          try message.verify(using: key, externalAAD: aad, requireProtectedAlgorithm: false)
+          try message.verify(using: key, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: allowed)
           #expect(try message.toBeMACed(externalAAD: aad) == hex(vector.intermediates["ToMac_hex"] as! String), "\(vector.name)")
           let algorithm = try message.headers.algorithm(requireProtected: false)
           #expect(try key.authenticationCode(for: message.toBeMACed(externalAAD: aad), algorithm: algorithm) == message.authenticationTag)
           #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
         } else {
           let message = try COSEMac(decoding: bytes)
-          try message.verify(using: key, externalAAD: aad, requireProtectedAlgorithm: false)
+          try message.verify(using: key, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: allowed)
           #expect(try message.toBeMACed(externalAAD: aad) == hex(vector.intermediates["ToMac_hex"] as! String), "\(vector.name)")
           #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
         }
