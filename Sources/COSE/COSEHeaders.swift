@@ -84,9 +84,10 @@ public struct COSEHeaders: Hashable, Sendable {
     (protected[COSELabel.critical.cborValue]?.arrayValue ?? []).compactMap { COSELabel(cbor: $0) }
   }
 
-  /// Refuses headers that list a critical label outside `understood` (RFC 9052 §3.1).
+  /// Refuses headers that list a critical label outside `understood` (RFC 9052 §3.1). `alg` and
+  /// `crit`, which this package processes itself, are always understood.
   public func requireUnderstood(_ understood: Set<COSELabel>) throws(COSEError) {
-    for label in criticalLabels where !understood.contains(label) {
+    for label in criticalLabels where label != .algorithm && label != .critical && !understood.contains(label) {
       throw .criticalHeaderNotUnderstood(label)
     }
   }

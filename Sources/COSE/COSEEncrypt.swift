@@ -55,7 +55,9 @@ public struct COSEEncrypt: Hashable, Sendable {
   public let ciphertext: Data?
   public let recipients: [COSERecipient]
 
-  public init(headers: COSEHeaders, ciphertext: Data?, recipients: [COSERecipient]) {
+  /// Throws if `recipients` is empty.
+  public init(headers: COSEHeaders, ciphertext: Data?, recipients: [COSERecipient]) throws(COSEError) {
+    guard !recipients.isEmpty else { throw .invalidFormat("A COSE_Encrypt needs at least one recipient") }
     self.headers = headers
     self.ciphertext = ciphertext
     self.recipients = recipients
