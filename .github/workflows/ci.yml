@@ -53,8 +53,9 @@ jobs:
       - name: Diagnose API-breaking changes
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          tag=$(git tag --list --sort=-v:refname | awk '/^v?[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
-          case "${tag#v}" in
+          # Releases are tagged bare, like 1.0.0. A "v" tag would sort above every bare one.
+          tag=$(git tag --list --sort=-v:refname | awk '/^[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
+          case "$tag" in
             "" | 0.*)
               echo "The newest release is ${tag:-not tagged yet}; SemVer lets 0.x break its API, so there is nothing to keep."
               exit 0
