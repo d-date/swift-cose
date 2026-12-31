@@ -60,7 +60,14 @@ jobs:
               exit 0
               ;;
           esac
-          swift package diagnose-api-breaking-changes "$tag" --products COSE CWT
+          # The digester reports a new case of a @nonexhaustive enum as a break, because the
+          # module is not built with library evolution. For each case SemVer allows, add the
+          # line the job prints, from "API breakage:" on, to this file, e.g.
+          # "API breakage: enumelement COSEError.decryptionFailed has been added as a new enum case".
+          allowlist=.github/api-breakage-allowlist.txt
+          args=()
+          if [ -f "$allowlist" ]; then args=(--breakage-allowlist-path "$allowlist"); fi
+          swift package diagnose-api-breaking-changes "$tag" --products COSE CWT "${args[@]}"
 
   wasi:
     timeout-minutes: 30
