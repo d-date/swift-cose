@@ -165,6 +165,8 @@ public enum CWT: Hashable, Sendable {
     public var understoodCriticalLabels: Set<COSELabel>
     /// Which signature of a COSE_Sign the verifier checks.
     public var signatureIndex: Int
+    /// How the payload, and a nested CWT in it, are decoded.
+    public var decodingOptions: CBORDecodingOptions
 
     public init(
       externalAAD: Data = Data(),
@@ -172,7 +174,8 @@ public enum CWT: Hashable, Sendable {
       requireProtectedAlgorithm: Bool = true,
       allowedAlgorithms: Set<COSEAlgorithm>? = nil,
       understoodCriticalLabels: Set<COSELabel> = [],
-      signatureIndex: Int = 0
+      signatureIndex: Int = 0,
+      decodingOptions: CBORDecodingOptions = CBORDecodingOptions()
     ) {
       self.externalAAD = externalAAD
       self.detachedPayload = detachedPayload
@@ -180,6 +183,7 @@ public enum CWT: Hashable, Sendable {
       self.allowedAlgorithms = allowedAlgorithms
       self.understoodCriticalLabels = understoodCriticalLabels
       self.signatureIndex = signatureIndex
+      self.decodingOptions = decodingOptions
     }
   }
 
@@ -242,7 +246,7 @@ public enum CWT: Hashable, Sendable {
       preconditionFailure("COSE verification throws only COSEError: \(error)")
     }
     guard let plaintext = carried ?? options.detachedPayload else { throw .invalidFormat("The payload is detached and none was given") }
-    return try CWTContent(plaintext: plaintext)
+    return try CWTContent(plaintext: plaintext, options: options.decodingOptions)
   }
 
   /// Checks the message, then `exp` and `nbf` against `now` (see ``CWTClaims/validateTime(at:leeway:)``).
