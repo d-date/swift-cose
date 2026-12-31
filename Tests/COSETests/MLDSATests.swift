@@ -49,7 +49,12 @@ import Testing
 
   @Test(arguments: supported)
   func rfcSign1Verifies(example: Example) throws {
-    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else { return }
+    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+      let key = try COSEKey(decoding: example.key)
+      #expect(throws: COSEError.unsupportedAlgorithm(example.algorithm)) { try key.verifier() }
+      #expect(throws: COSEError.unsupportedAlgorithm(example.algorithm)) { try key.signer() }
+      return
+    }
     let key = try COSEKey(decoding: example.key)
     let message = try COSESign1(decoding: example.sign1)
     #expect(try message.toBeSigned() == example.toBeSigned)
@@ -59,7 +64,12 @@ import Testing
 
   @Test(arguments: supported)
   func rfcSeedRebuildsTheRFCPublicKey(example: Example) throws {
-    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else { return }
+    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+      let key = try COSEKey(decoding: example.key)
+      #expect(throws: COSEError.unsupportedAlgorithm(example.algorithm)) { try key.verifier() }
+      #expect(throws: COSEError.unsupportedAlgorithm(example.algorithm)) { try key.signer() }
+      return
+    }
     let key = try COSEKey(decoding: example.key)
     if example.algorithm == .mldsa65 {
       #expect(try key.mldsa65PrivateKey().publicKey.rawRepresentation == example.publicKey)
@@ -69,7 +79,13 @@ import Testing
   }
 
   @Test func mldsa44IsRecognizedButUnsupported() throws {
-    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else { return }
+    guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+      let example = Self.examples.first { $0.algorithm == .mldsa44 }!
+      let key = try COSEKey(decoding: example.key)
+      #expect(throws: COSEError.unsupportedAlgorithm(.mldsa44)) { try key.verifier() }
+      #expect(throws: COSEError.unsupportedAlgorithm(.mldsa44)) { try key.signer() }
+      return
+    }
     let example = Self.examples.first { $0.algorithm == .mldsa44 }!
     let key = try COSEKey(decoding: example.key)
     #expect(throws: COSEError.unsupportedAlgorithm(.mldsa44)) { try key.verifier() }

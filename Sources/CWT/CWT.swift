@@ -55,7 +55,7 @@ public enum CWT: Hashable, Sendable {
   ///
   /// The COSE tag tells the message type; without one, `kind` must say (RFC 8392 §7.2, step 3).
   /// Tag 61 must be followed by a COSE tag, and one COSE tag that disagrees with `kind` is refused.
-  public init(_ value: CBORValue, kind: Kind? = nil) throws(CWTError) {
+  public init(_ value: CBORValue, kind: Kind? = nil, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     var inner = value
     if case .tagged(Self.tag, let content) = value {
       guard case .tagged(let found, _) = content, Kind(tag: found) != nil else {
@@ -74,12 +74,12 @@ public enum CWT: Hashable, Sendable {
     }
     do {
       switch resolved {
-      case .sign1: self = .sign1(try COSESign1(inner))
-      case .sign: self = .sign(try COSESign(inner))
-      case .mac0: self = .mac0(try COSEMac0(inner))
-      case .mac: self = .mac(try COSEMac(inner))
-      case .encrypt0: self = .encrypt0(try COSEEncrypt0(inner))
-      case .encrypt: self = .encrypt(try COSEEncrypt(inner))
+      case .sign1: self = .sign1(try COSESign1(inner, options: options))
+      case .sign: self = .sign(try COSESign(inner, options: options))
+      case .mac0: self = .mac0(try COSEMac0(inner, options: options))
+      case .mac: self = .mac(try COSEMac(inner, options: options))
+      case .encrypt0: self = .encrypt0(try COSEEncrypt0(inner, options: options))
+      case .encrypt: self = .encrypt(try COSEEncrypt(inner, options: options))
       }
     } catch {
       throw .cose(error)
@@ -93,11 +93,13 @@ public enum CWT: Hashable, Sendable {
     } catch {
       throw .invalidFormat("CBOR: \(error)")
     }
-    try self.init(value, kind: kind)
+    try self.init(value, kind: kind, options: options)
   }
 
   /// With `cwtTagged` the COSE message is wrapped in tag 61; with `coseTagged` it carries its own tag.
+  /// Tag 61 must be followed by a COSE tag when read back, so `cwtTagged` writes the COSE tag too.
   public func cborValue(cwtTagged: Bool = false, coseTagged: Bool = true) -> CBORValue {
+    let coseTagged = coseTagged || cwtTagged
     let message: CBORValue =
       switch self {
       case .sign1(let message): message.cborValue(tagged: coseTagged)
@@ -326,7 +328,7 @@ public enum CWTContent: Hashable, Sendable {
       throw .invalidFormat("CBOR: \(error)")
     }
     if case .tagged = value {
-      self = .nested(try CWT(value))
+      self = .nested(try CWT(value, options: options))
     } else {
       self = .claims(try CWTClaims(value))
     }
