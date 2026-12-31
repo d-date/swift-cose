@@ -15,7 +15,7 @@ let package = Package(
     .library(name: "CWT", targets: ["CWT"]),
   ],
   dependencies: [
-    .package(url: "https://github.com/d-date/swift-cbor.git", revision: "a06d28fa89638ca933842dd624d707c09d4656f1"),
+    .package(url: "https://github.com/d-date/swift-cbor.git", revision: "c0850e6df6313c992106e0104283026177959812"),
     .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
   ],
   targets: [
