@@ -56,6 +56,17 @@ extension P256.Signing.PrivateKey: COSESigner {
   }
 }
 
+#if canImport(CryptoKit)
+  /// A P-256 key in the Secure Enclave. It writes ES256, or ESP256 through `declaring(.esp256)`,
+  /// and its `publicKey` is a `P256.Signing.PublicKey`, which verifies.
+  extension SecureEnclave.P256.Signing.PrivateKey: COSESigner {
+    public var algorithm: COSEAlgorithm { .es256 }
+    public func signature(over message: Data) throws(COSEError) -> Data {
+      try signed { try signature(for: message).rawRepresentation }
+    }
+  }
+#endif
+
 extension P384.Signing.PrivateKey: COSESigner {
   public var algorithm: COSEAlgorithm { .es384 }
   public func signature(over message: Data) throws(COSEError) -> Data {
