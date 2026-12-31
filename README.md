@@ -2,6 +2,21 @@
 
 COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), [RFC 9053](https://www.rfc-editor.org/rfc/rfc9053)) for Swift, on top of [swift-cbor](https://github.com/d-date/swift-cbor) and [swift-crypto](https://github.com/apple/swift-crypto).
 
+## Installation
+
+```swift
+dependencies: [
+  .package(url: "https://github.com/d-date/swift-cose.git", from: "1.0.0"),
+],
+targets: [
+  .target(name: "App", dependencies: [.product(name: "COSE", package: "swift-cose")]),
+]
+```
+
+The package has two products: `COSE` for messages and keys, and `CWT` for CBOR Web Tokens, built on `COSE`.
+
+## COSE
+
 ```swift
 import COSE
 import Crypto
@@ -94,6 +109,23 @@ The pure-Swift hashes of RFC 9054, on 1 MiB: SHA-512/256 760 MB/s, SHAKE128 995 
 ## Platforms
 
 Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, Android and WASI.
+
+## Not supported
+
+- ML-DSA-44: swift-crypto has no `MLDSA44`.
+- AES-CCM, AES-CBC-MAC, HKDF-AES-MAC, X448 and Ed448: swift-crypto's `Crypto` module has none of them, and this package stays off `_CryptoExtras`.
+- Async signers: `COSESigner`, `COSEVerifier` and `COSEAuthenticator` are synchronous.
+- Content encryption and key distribution: `COSEEncrypt0` and `COSEEncrypt` are structure only. Content encryption is planned for 1.1 and key distribution for 1.2.
+
+## Versioning
+
+swift-cose follows [Semantic Versioning](https://semver.org). It covers the public API of the `COSE` and `CWT` modules. It does not cover the text of error messages and `description` output, `FuzzCOSE`, the tests or the benchmarks.
+
+`COSEError`, `CWTError` and `CWT.Verifier` may gain cases in a minor release, so a `switch` over one of them needs `@unknown default`.
+
+The public API exposes swift-cbor types such as `CBORValue` and `CBORMap`, so a major release of swift-cbor means a major release of swift-cose.
+
+A patch release never raises the Swift tools version or a minimum platform version. A minor release can, and its release notes say so.
 
 ## License
 
