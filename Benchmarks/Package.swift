@@ -10,7 +10,7 @@ let package = Package(
   platforms: [.macOS(.v15)],
   dependencies: [
     .package(path: ".."),
-    .package(url: "https://github.com/d-date/swift-cbor.git", .upToNextMinor(from: "0.1.0")),
+    .package(url: "https://github.com/d-date/swift-cbor.git", from: "1.0.0"),
     .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     .package(url: "https://github.com/ordo-one/benchmark.git", from: "1.47.1"),
   ],
