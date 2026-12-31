@@ -25,10 +25,14 @@ public struct COSEHeaders: Hashable, Sendable {
   public init(protectedBytes: Data, unprotected: CBORMap, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     var protected = CBORMap()
     if !protectedBytes.isEmpty {
-      guard let map = try decodeCBOR(protectedBytes, options: options).mapValue else {
-        throw .invalidFormat("The protected header must wrap a map")
+      if options.maxDepth >= 2, let map = Self.smallIntegerMap(protectedBytes) {
+        protected = map
+      } else {
+        guard let map = try decodeCBOR(protectedBytes, options: options).mapValue else {
+          throw .invalidFormat("The protected header must wrap a map")
+        }
+        protected = map
       }
-      protected = map
     }
     try Self.validate(protected: protected, unprotected: unprotected)
     self.protectedBytes = protectedBytes
@@ -99,6 +103,30 @@ public struct COSEHeaders: Hashable, Sendable {
       throw .invalidFormat("The unprotected header must be a map")
     }
     try self.init(protectedBytes: protectedBytes, unprotected: unprotected, options: options)
+  }
+
+  /// The map of `bytes` when it is a definite-length map of at most 23 pairs whose keys and values
+  /// are all integers from -24 to 23, the shape of `{1: -7}`; `nil` for anything else, which the
+  /// CBOR decoder then reads and judges.
+  private static func smallIntegerMap(_ bytes: Data) -> CBORMap? {
+    bytes.withUnsafeBytes { raw -> CBORMap? in
+      guard let first = raw.first, first >> 5 == 5, first & 0x1F < 24 else { return nil }
+      let pairs = Int(first & 0x1F)
+      guard raw.count == 1 + 2 * pairs else { return nil }
+      func integer(_ byte: UInt8) -> CBORValue? {
+        switch byte {
+        case 0x00...0x17: .unsigned(UInt64(byte))
+        case 0x20...0x37: .negative(UInt64(byte - 0x20))
+        default: nil
+        }
+      }
+      var map = CBORMap()
+      for pair in 0..<pairs {
+        guard let key = integer(raw[1 + 2 * pair]), let value = integer(raw[2 + 2 * pair]) else { return nil }
+        guard (try? map.append(key, value)) != nil else { return nil }
+      }
+      return map
+    }
   }
 
   private static func validate(protected: CBORMap, unprotected: CBORMap) throws(COSEError) {

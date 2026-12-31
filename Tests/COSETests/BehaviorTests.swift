@@ -14,6 +14,24 @@ import Testing
     #expect(read.signedProtectedBytes.isEmpty)
   }
 
+  @Test func smallIntegerProtectedMapsReadLikeAnyOther() throws {
+    for text in ["A10126", "A20126", "A2012604 05".replacingOccurrences(of: " ", with: ""), "A2011805 0126", "A1011826", "A1011818", "A1013818", "A1"] {
+      let bytes = hex(text)
+      let viaPackage = Result { try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap()).protected }
+      let viaDecoder = Result { try CBORValue(decoding: bytes).mapValue }
+      switch (viaPackage, viaDecoder) {
+      case (.success(let a), .success(let b?)): #expect(a == b && a.entries == b.entries, "\(text)")
+      case (.failure, .success(nil)), (.failure, .failure): break
+      default: Issue.record("\(text) read differently")
+      }
+    }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A201260126"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A10126FF"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) {
+      try COSEHeaders(protectedBytes: hex("A10126"), unprotected: CBORMap(), options: CBORDecodingOptions(maxDepth: 1))
+    }
+  }
+
   @Test func protectedBytesAreKeptAsReceived() throws {
     let bytes = hex("A101 FB3FF0000000000000".replacingOccurrences(of: " ", with: ""))
     let headers = try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap())
@@ -274,6 +292,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 }
 
 @Suite struct KeyTests {
+  @Test func keyParameterLabelsMustBeIntegersThatFitOrText() throws {
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .unsigned(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .negative(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .bytes(Data()): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([2: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 2: 7])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 3: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 4: .array([])])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 5: 7])) }
+    #expect(try COSEKey(.map([1: 2, .unsigned(UInt64(Int64.max)): 0, .negative(UInt64(Int64.max)): 0, "x": 0])).keyType == .ec2)
+  }
+
   @Test func ecKeysRoundTrip() throws {
     let p256 = P256.Signing.PrivateKey()
     let p384 = P384.Signing.PrivateKey()
@@ -379,6 +409,10 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let offCurve = try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 32)))
     #expect(throws: COSEError.self) { try offCurve.p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p384PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.okp(curve: .ed25519, x: Data(count: 32)).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 31))).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(Data(count: 32)), -3: 1]).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -3: .bool(true)]).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p256PrivateKey() }
   }
 

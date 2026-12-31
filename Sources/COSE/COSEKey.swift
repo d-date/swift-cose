@@ -70,20 +70,44 @@ public struct COSEKey: Hashable, Sendable {
   public let parameters: CBORMap
 
   public init(parameters: CBORMap) throws(COSEError) {
-    for entry in parameters where COSELabel(cbor: entry.key) == nil {
-      throw .invalidFormat("Key parameter labels must be integers or text strings")
+    var typeIndex: Int?
+    var idIndex: Int?
+    var algorithmIndex: Int?
+    var operationsIndex: Int?
+    var baseIVIndex: Int?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(let label):
+        guard label <= UInt64(Int64.max) else { throw .invalidFormat("Key parameter labels must be integers or text strings") }
+        switch label {
+        case 1: typeIndex = index
+        case 2: idIndex = index
+        case 3: algorithmIndex = index
+        case 4: operationsIndex = index
+        case 5: baseIVIndex = index
+        default: break
+        }
+      case .negative(let magnitude) where magnitude <= UInt64(Int64.max):
+        break
+      case .negative: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      case .text: break
+      default: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      }
     }
-    guard let type = parameters[Self.keyTypeLabel.cborValue], COSEKeyType(cbor: type) != nil else {
+    guard let typeIndex, COSEKeyType(cbor: entries[typeIndex].value) != nil else {
       throw .invalidFormat("A COSE_Key needs a kty that is an integer or a text string")
     }
-    if let id = parameters[Self.keyIDLabel.cborValue], id.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
-    if let alg = parameters[Self.algorithmLabel.cborValue], COSEAlgorithm(cbor: alg) == nil { throw .invalidFormat("alg must be an integer or a text string") }
-    if let operations = parameters[Self.keyOperationsLabel.cborValue] {
-      guard let list = operations.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
+    if let idIndex, entries[idIndex].value.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
+    if let algorithmIndex, COSEAlgorithm(cbor: entries[algorithmIndex].value) == nil {
+      throw .invalidFormat("alg must be an integer or a text string")
+    }
+    if let operationsIndex {
+      guard let list = entries[operationsIndex].value.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
         throw .invalidFormat("key_ops must be a non-empty array of integers or text strings")
       }
     }
-    if let iv = parameters[Self.baseIVLabel.cborValue], iv.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
+    if let baseIVIndex, entries[baseIVIndex].value.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
     self.parameters = parameters
   }
 
@@ -229,18 +253,21 @@ public struct COSEKey: Hashable, Sendable {
   // MARK: Conversion to swift-crypto keys
 
   public func p256PublicKey() throws(COSEError) -> P256.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p256, size: 32)
-    return try Self.key { compressed ? try P256.Signing.PublicKey(compressedRepresentation: x963) : try P256.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p256, size: 32) { point, compressed in
+      compressed ? try P256.Signing.PublicKey(compressedRepresentation: point) : try P256.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p384PublicKey() throws(COSEError) -> P384.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p384, size: 48)
-    return try Self.key { compressed ? try P384.Signing.PublicKey(compressedRepresentation: x963) : try P384.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p384, size: 48) { point, compressed in
+      compressed ? try P384.Signing.PublicKey(compressedRepresentation: point) : try P384.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p521PublicKey() throws(COSEError) -> P521.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p521, size: 66)
-    return try Self.key { compressed ? try P521.Signing.PublicKey(compressedRepresentation: x963) : try P521.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p521, size: 66) { point, compressed in
+      compressed ? try P521.Signing.PublicKey(compressedRepresentation: point) : try P521.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p256PrivateKey() throws(COSEError) -> P256.Signing.PrivateKey {
@@ -328,18 +355,51 @@ public struct COSEKey: Hashable, Sendable {
     }
   }
 
-  /// The SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit).
-  private func ec2Point(_ curve: COSECurve, size: Int) throws(COSEError) -> (Data, compressed: Bool) {
-    guard keyType == .ec2, self.curve == curve, let x = self[Self.xLabel]?.bytesValue, x.count == size else {
+  /// Hands `make` the SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit),
+  /// assembled on the stack.
+  private func ec2PublicKey<Key>(
+    _ curve: COSECurve,
+    size: Int,
+    _ make: (UnsafeRawBufferPointer, _ compressed: Bool) throws -> Key
+  ) throws(COSEError) -> Key {
+    var type: CBORValue?
+    var curveValue: CBORValue?
+    var xValue: CBORValue?
+    var yValue: CBORValue?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(1): type = entries[index].value
+      case .negative(0): curveValue = entries[index].value
+      case .negative(1): xValue = entries[index].value
+      case .negative(2): yValue = entries[index].value
+      default: break
+      }
+    }
+    guard type == COSEKeyType.ec2.cborValue, curveValue == curve.cborValue, case .bytes(let x)? = xValue, x.count == size else {
       throw .invalidKey("Not an EC2 key on \(curve) with a \(size)-byte x")
     }
-    switch self[Self.yLabel] {
-    case .bytes(let y)? where y.count == size:
-      return (Data([0x04]) + x + y, false)
+    let y: Data?
+    let prefix: UInt8
+    switch yValue {
+    case .bytes(let value)? where value.count == size:
+      y = value
+      prefix = 0x04
     case .bool(let odd)?:
-      return (Data([odd ? 0x03 : 0x02]) + x, true)
+      y = nil
+      prefix = odd ? 0x03 : 0x02
     default:
       throw .invalidKey("y must be a \(size)-byte string or a boolean")
+    }
+    do {
+      return try withUnsafeTemporaryAllocation(byteCount: 1 + 2 * size, alignment: 1) { point in
+        point[0] = prefix
+        x.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[1...size]))
+        if let y { y.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[(size + 1)...])) }
+        return try make(UnsafeRawBufferPointer(rebasing: point[0..<(y == nil ? 1 + size : 1 + 2 * size)]), y == nil)
+      }
+    } catch {
+      throw .invalidKey("\(error)")
     }
   }
 
