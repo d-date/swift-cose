@@ -23,6 +23,18 @@ jobs:
       - name: Test
         run: swift test
 
+  wasi:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@v1.3.0
+        with:
+          swift-version: "6.4.4"
+          swift-sdks: wasm
+      - name: Build for WASI
+        run: swift build --build-tests --swift-sdk swift-6.4.4-RELEASE_wasm
+
   benchmarks:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
