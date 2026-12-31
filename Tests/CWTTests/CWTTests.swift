@@ -342,6 +342,15 @@ private typealias Verifier = CWT.Verifier
     #expect(throws: CWTError.self) { try CWTContent(plaintext: nested, options: strict) }
   }
 
+  @Test func decodingOptionsReachTheVerifiedPayload() throws {
+    let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+    let indefiniteClaims = hex("BF01626D65FF")
+    let cwt = CWT.mac0(try COSEMac0.authenticate(payload: indefiniteClaims, algorithm: .hmacSHA256, using: key))
+    _ = try cwt.validatedClaims(using: .authentication(key), at: Date(timeIntervalSince1970: 0))
+    let strict = CWT.VerificationOptions(decodingOptions: CBORDecodingOptions(allowsIndefiniteLength: false))
+    #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .authentication(key), options: strict) }
+  }
+
   @Test func untaggedCOSENeedsAKind() throws {
     let cwt = try CWT.signed(.claims(claims), using: P256.Signing.PrivateKey())
     let bare = cwt.cborValue(coseTagged: false)
