@@ -565,7 +565,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
   @Test func macDowngradeIsRefused() throws {
     let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: mac)
-    try short.verify(using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try short.verify(using: mac) }
     #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) {
       try short.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
     }

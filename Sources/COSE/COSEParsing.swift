@@ -60,6 +60,23 @@ enum COSEParsing {
     return algorithm
   }
 
+  /// ``algorithm(of:requireProtected:allowed:)`` for a MAC. With `allowed` `nil`, HMAC 256/64 is
+  /// refused unless `key` comes from a `COSEKey` whose `alg` is HMAC 256/64: a 32-byte key also
+  /// checks HMAC 256/256, so the sender's `alg` would otherwise choose an 8-byte tag.
+  static func macAlgorithm(
+    of headers: COSEHeaders,
+    requireProtected: Bool,
+    allowed: Set<COSEAlgorithm>?,
+    key: some COSEAuthenticator
+  ) throws(COSEError) -> COSEAlgorithm {
+    let algorithm = try algorithm(of: headers, requireProtected: requireProtected, allowed: allowed)
+    // ponytail: only a COSEKey's authenticator can opt in; add a COSEAuthenticator requirement (with a default) if other key-bound authenticators need to.
+    if allowed == nil, algorithm == .hmacSHA256Truncated64, (key as? KeyRestrictedAuthenticator)?.allowed != algorithm {
+      throw .unsupportedAlgorithm(algorithm)
+    }
+    return algorithm
+  }
+
   /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already there.
   /// An `alg` the caller put in `unprotected` is refused unless `requireProtectedAlgorithm` is `false`.
   static func headers(

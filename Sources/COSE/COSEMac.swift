@@ -102,7 +102,7 @@ public struct COSEMac0: Hashable, Sendable {
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
+    let algorithm = try COSEParsing.macAlgorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms, key: key)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
@@ -195,7 +195,7 @@ public struct COSEMac: Hashable, Sendable {
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
+    let algorithm = try COSEParsing.macAlgorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms, key: key)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
