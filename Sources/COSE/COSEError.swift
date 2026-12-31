@@ -6,16 +6,46 @@ import CBOR
   import Foundation
 #endif
 
+/// Why a COSE call failed.
+///
+/// Branch on the case, never on text: the `String` a case carries and what
+/// `String(describing:)` prints are messages for people, not API, and may change in any release.
+///
+/// A minor release may add cases, so a `switch` over this type outside the package needs
+/// an `@unknown default`.
+@nonexhaustive
 public enum COSEError: Error, Hashable, Sendable {
   /// The input is not a valid COSE structure, header or key.
+  ///
+  /// Thrown by the `init(_:)` and `init(decoding:)` readers, by ``COSEHeaders`` and the
+  /// message builders for headers they refuse, by `verify` and `verifySignature(at:)` when `alg`
+  /// is missing or not protected, or when the payload is detached and none is passed, or one is
+  /// passed for a message that carries its own, and by `verifySignature(at:)` for an index with
+  /// no signature.
   case invalidFormat(String)
-  /// The signer, verifier or key cannot use the algorithm.
+  /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
+  ///
+  /// Thrown by `verify`, `verifySignature(at:)` and `authenticate` before any signature
+  /// or tag is computed (a ``COSEKey`` whose `alg` names another algorithm counts), by
+  /// ``COSEKey/signer()`` and ``COSEKey/verifier()`` for an algorithm this platform lacks, and by
+  /// ``COSEAlgorithm/digest(of:)`` for an algorithm that is not a hash.
   case unsupportedAlgorithm(COSEAlgorithm)
-  /// The signature or authentication tag does not match.
-  case invalidSignature
+  /// The signature or MAC tag does not match the message.
+  ///
+  /// Thrown by `verify` and `verifySignature(at:)` of ``COSESign1``, ``COSESign``, ``COSEMac0``
+  /// and ``COSEMac`` once the headers and `alg` have passed their checks.
+  case verificationFailed
   /// A key or key parameter cannot be used for the requested operation.
+  ///
+  /// Thrown by the ``COSEKey`` accessors, ``COSEKey/signer()``, ``COSEKey/verifier()`` and
+  /// ``COSEKey/authenticator()`` for a missing or mismatched parameter or a `key_ops` that forbids
+  /// the operation (an authenticator checks `key_ops` when it is used), by `authenticate` and
+  /// `verify` for an HMAC key shorter than its algorithm needs, and by `sign` when the key fails
+  /// to sign.
   case invalidKey(String)
   /// A critical header parameter (RFC 9052 §3.1) that the caller did not say it understands.
+  ///
+  /// Thrown by `verify`, `verifySignature(at:)` and ``COSEHeaders/requireUnderstood(_:)``.
   case criticalHeaderNotUnderstood(COSELabel)
 }
 

@@ -142,7 +142,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(try message.headers.algorithm() == algorithm)
     let again = try COSESign1(decoding: message.encoded())
     try again.verify(using: verifier, externalAAD: Data([9]))
-    #expect(throws: COSEError.invalidSignature) { try again.verify(using: verifier, externalAAD: Data([8])) }
+    #expect(throws: COSEError.verificationFailed) { try again.verify(using: verifier, externalAAD: Data([8])) }
   }
 
   @Test func curvePairingIsEnforced() throws {
@@ -155,14 +155,14 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let fullySpecified = try COSESign1.sign(payload: payload, using: p384.declaring(.esp256))
     #expect(throws: COSEError.unsupportedAlgorithm(.esp256)) { try fullySpecified.verify(using: p384.publicKey) }
     let edUnderEcdsa = try COSESign1.sign(payload: payload, using: Curve25519.Signing.PrivateKey().declaring(.es256))
-    #expect(throws: COSEError.invalidSignature) { try edUnderEcdsa.verify(using: p256.publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try edUnderEcdsa.verify(using: p256.publicKey) }
   }
 
   @Test func wrongSignatureLengthIsInvalidNotACrash() throws {
     let key = P256.Signing.PrivateKey()
     let good = try COSESign1.sign(payload: payload, using: key)
     let short = COSESign1(headers: good.headers, payload: good.payload, signature: good.signature.dropLast())
-    #expect(throws: COSEError.invalidSignature) { try short.verify(using: key.publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try short.verify(using: key.publicKey) }
   }
 
   @Test func algInBothBucketsIsRefusedWhenReading() throws {
@@ -187,7 +187,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(message.payload == nil)
     #expect(throws: COSEError.self) { try message.verify(using: key.publicKey) }
     try message.verify(using: key.publicKey, detachedPayload: payload)
-    #expect(throws: COSEError.invalidSignature) { try message.verify(using: key.publicKey, detachedPayload: Data()) }
+    #expect(throws: COSEError.verificationFailed) { try message.verify(using: key.publicKey, detachedPayload: Data()) }
     let attached = try COSESign1.sign(payload: payload, using: key)
     #expect(throws: COSEError.self) { try attached.verify(using: key.publicKey, detachedPayload: payload) }
   }
@@ -241,9 +241,9 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     var flipped = message.authenticationTag
     flipped[0] ^= 1
     let bad = COSEMac0(headers: message.headers, payload: payload, authenticationTag: flipped)
-    #expect(throws: COSEError.invalidSignature) { try bad.verify(using: key) }
+    #expect(throws: COSEError.verificationFailed) { try bad.verify(using: key) }
     let truncated = COSEMac0(headers: message.headers, payload: payload, authenticationTag: message.authenticationTag.dropLast())
-    #expect(throws: COSEError.invalidSignature) { try truncated.verify(using: key) }
+    #expect(throws: COSEError.verificationFailed) { try truncated.verify(using: key) }
   }
 
   @Test(arguments: [(COSEAlgorithm.hmacSHA256Truncated64, 32), (.hmacSHA256, 32), (.hmacSHA384, 48), (.hmacSHA512, 64)])
@@ -263,6 +263,10 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let again = try COSEMac(decoding: message.encoded())
     #expect(again == message)
     try again.verify(using: key)
+    var flipped = message.authenticationTag
+    flipped[0] ^= 1
+    let bad = try COSEMac(headers: message.headers, payload: payload, authenticationTag: flipped, recipients: message.recipients)
+    #expect(throws: COSEError.verificationFailed) { try bad.verify(using: key) }
     #expect(throws: COSEError.self) { try COSEMac.authenticate(payload: payload, algorithm: .hmacSHA256, recipients: [], using: key) }
   }
 

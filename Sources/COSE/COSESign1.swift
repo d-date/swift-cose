@@ -51,7 +51,7 @@ public struct COSESign1: Hashable, Sendable {
     )
   }
 
-  /// Checks the signature, throwing ``COSEError/invalidSignature`` when it does not match.
+  /// Checks the signature, throwing ``COSEError/verificationFailed`` when it does not match.
   ///
   /// - Parameters:
   ///   - requireProtectedAlgorithm: whether `alg` must be in the protected bucket.
@@ -69,7 +69,7 @@ public struct COSESign1: Hashable, Sendable {
     try headers.requireUnderstood(understoodCriticalLabels)
     let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeSigned(externalAAD: externalAAD, detachedPayload: detachedPayload)
-    guard try verifier.isValidSignature(signature, over: message, algorithm: algorithm) else { throw .invalidSignature }
+    guard try verifier.isValidSignature(signature, over: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
   /// Signs `payload`, which is left out of the message when `detach` is set.

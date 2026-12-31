@@ -74,6 +74,19 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: CWTError.self) { try CWTClaims(.map([3: [1]])) }
   }
 
+  @Test func anEmptyAudienceIsNoAudience() throws {
+    var claims = CWTClaims()
+    claims.audience = ["a"]
+    claims.audience = []
+    #expect(claims == CWTClaims())
+    #expect(claims.audience == nil)
+    let error = #expect(throws: CWTError.self) { try CWTClaims(decoding: hex("A10380")) }
+    guard case .invalidFormat? = error else {
+      Issue.record("an empty aud array should be invalidFormat, not \(String(describing: error))")
+      return
+    }
+  }
+
   @Test func numericDatesAreIntegersOrFiniteFloats() throws {
     #expect(try CWTClaims(.map([4: .float(1.5)])).expirationTime == .fractional(1.5))
     #expect(try CWTClaims(.map([4: .double(-1)])).expirationTime == .fractional(-1))
@@ -222,11 +235,11 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     var bytes = vector("signed")
     bytes[bytes.count - 1] ^= 1
     let verifier = try signingKey.p256PublicKey()
-    #expect(throws: CWTError.cose(.invalidSignature)) {
+    #expect(throws: CWTError.cose(.verificationFailed)) {
       try CWT(decoding: bytes).verifiedContent(using: .signature(verifier))
     }
     let other = P256.Signing.PrivateKey().publicKey
-    #expect(throws: CWTError.cose(.invalidSignature)) {
+    #expect(throws: CWTError.cose(.verificationFailed)) {
       try CWT(decoding: vector("signed")).verifiedContent(using: .signature(other))
     }
   }
@@ -264,7 +277,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(cwt.encoded() == vector("maced").dropFirst(2))
     let claims = try cwt.validatedClaims(using: .authentication(macKey), at: validNow)
     #expect(claims.encoded == vector("claimsSet"))
-    #expect(throws: CWTError.cose(.invalidSignature)) {
+    #expect(throws: CWTError.cose(.verificationFailed)) {
       try cwt.verifiedContent(using: .authentication(SymmetricKey(data: Data(repeating: 1, count: 32))))
     }
   }
@@ -376,8 +389,9 @@ private typealias Verifier = CWT.Verifier
     let mac = try COSEMac.authenticate(payload: claims.encoded, algorithm: .hmacSHA256, recipients: [recipient], using: secret)
     #expect(try CWT.mac(mac).verifiedContent(using: .authentication(secret)) == .claims(claims))
 
-    let mac0 = try CWT.maced(.claims(claims), algorithm: .hmacSHA256, using: secret)
+    let mac0 = try CWT.authenticated(.claims(claims), algorithm: .hmacSHA256, using: secret)
     #expect(try mac0.verifiedContent(using: .authentication(secret)) == .claims(claims))
+    #expect(throws: CWTError.cose(.verificationFailed)) { try mac0.verifiedContent(using: .authentication(SymmetricKey(size: .bits256))) }
   }
 
   @Test func verifierMustFitTheMessage() throws {
@@ -405,7 +419,7 @@ private typealias Verifier = CWT.Verifier
     let innerKey = P256.Signing.PrivateKey()
     let outerKey = SymmetricKey(size: .bits256)
     let inner = try CWT.signed(.claims(claims), using: innerKey)
-    let outer = try CWT.maced(.nested(inner), algorithm: .hmacSHA256, protected: [3: 61], using: outerKey)
+    let outer = try CWT.authenticated(.nested(inner), algorithm: .hmacSHA256, protected: [3: 61], using: outerKey)
     #expect(outer.declaresCWTContentType)
     #expect(!inner.declaresCWTContentType)
 
