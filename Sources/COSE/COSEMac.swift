@@ -92,7 +92,7 @@ public struct COSEMac0: Hashable, Sendable {
     )
   }
 
-  /// Checks the tag in constant time, throwing ``COSEError/invalidSignature`` when it does not match.
+  /// Checks the tag in constant time, throwing ``COSEError/verificationFailed`` when it does not match.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
@@ -104,7 +104,7 @@ public struct COSEMac0: Hashable, Sendable {
     try headers.requireUnderstood(understoodCriticalLabels)
     let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
-    guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
+    guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
   /// `alg` is added to the protected header unless it is already there; one in `unprotected` is
@@ -197,7 +197,7 @@ public struct COSEMac: Hashable, Sendable {
     try headers.requireUnderstood(understoodCriticalLabels)
     let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
-    guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
+    guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
   public static func authenticate(

@@ -11,8 +11,8 @@ public enum COSEError: Error, Hashable, Sendable {
   case invalidFormat(String)
   /// The signer, verifier or key cannot use the algorithm.
   case unsupportedAlgorithm(COSEAlgorithm)
-  /// The signature or authentication tag does not match.
-  case invalidSignature
+  /// The signature or MAC tag does not match the message.
+  case verificationFailed
   /// A key or key parameter cannot be used for the requested operation.
   case invalidKey(String)
   /// A critical header parameter (RFC 9052 §3.1) that the caller did not say it understands.

@@ -86,7 +86,7 @@ public struct COSESign: Hashable, Sendable {
     )
   }
 
-  /// Checks `signatures[index]`, throwing ``COSEError/invalidSignature`` when it does not match.
+  /// Checks `signatures[index]`, throwing ``COSEError/verificationFailed`` when it does not match.
   public func verifySignature(
     at index: Int,
     using verifier: some COSEVerifier,
@@ -101,7 +101,7 @@ public struct COSESign: Hashable, Sendable {
     try headers.requireUnderstood(understoodCriticalLabels)
     try signature.headers.requireUnderstood(understoodCriticalLabels)
     let algorithm = try COSEParsing.algorithm(of: signature.headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
-    guard try verifier.isValidSignature(signature.signature, over: message, algorithm: algorithm) else { throw .invalidSignature }
+    guard try verifier.isValidSignature(signature.signature, over: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
   /// One signer of a new COSE_Sign, with its own headers.

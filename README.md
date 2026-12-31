@@ -11,7 +11,7 @@ let message = try COSESign1.sign(payload: Data("hello".utf8), using: key)
 let bytes = message.encoded()                       // tag 18
 
 let received = try COSESign1(decoding: bytes)
-try received.verify(using: key.publicKey)           // throws COSEError.invalidSignature
+try received.verify(using: key.publicKey)           // throws COSEError.verificationFailed
 ```
 
 - Messages: `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. They read with or without their tag and write either way. Encrypt structures carry no content encryption.

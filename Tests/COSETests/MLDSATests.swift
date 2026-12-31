@@ -116,19 +116,19 @@ import Testing
     let key = try MLDSA65.PrivateKey()
     let message = try COSESign1.sign(payload: Data("payload".utf8), using: key)
     let payload = COSESign1(headers: message.headers, payload: Data("Payload".utf8), signature: message.signature)
-    #expect(throws: COSEError.invalidSignature) { try payload.verify(using: key.publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try payload.verify(using: key.publicKey) }
     var bytes = message.signature
     bytes[bytes.startIndex] ^= 1
     let signature = COSESign1(headers: message.headers, payload: message.payload, signature: bytes)
-    #expect(throws: COSEError.invalidSignature) { try signature.verify(using: key.publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try signature.verify(using: key.publicKey) }
     let truncated = COSESign1(headers: message.headers, payload: message.payload, signature: message.signature.dropLast())
-    #expect(throws: COSEError.invalidSignature) { try truncated.verify(using: key.publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try truncated.verify(using: key.publicKey) }
   }
 
   @Test func otherKeyIsRefused() throws {
     guard #available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *) else { return }
     let message = try COSESign1.sign(payload: Data("payload".utf8), using: try MLDSA65.PrivateKey())
-    #expect(throws: COSEError.invalidSignature) { try message.verify(using: try MLDSA65.PrivateKey().publicKey) }
+    #expect(throws: COSEError.verificationFailed) { try message.verify(using: try MLDSA65.PrivateKey().publicKey) }
   }
 
   @Test func algorithmAndKeyMismatchIsRefused() throws {
