@@ -11,7 +11,8 @@ let package = Package(
     .visionOS(.v1),
   ],
   products: [
-    .library(name: "COSE", targets: ["COSE"])
+    .library(name: "COSE", targets: ["COSE"]),
+    .library(name: "CWT", targets: ["CWT"]),
   ],
   dependencies: [
     .package(url: "https://github.com/d-date/swift-cbor.git", revision: "a06d28fa89638ca933842dd624d707c09d4656f1"),
@@ -25,8 +26,20 @@ let package = Package(
         .product(name: "Crypto", package: "swift-crypto"),
       ]
     ),
+    .target(
+      name: "CWT",
+      dependencies: [
+        "COSE",
+        .product(name: "CBOR", package: "swift-cbor"),
+      ]
+    ),
     .testTarget(name: "COSETests", dependencies: ["COSE"], exclude: ["Vectors"]),
-    .executableTarget(name: "FuzzCOSE", dependencies: ["COSE", .product(name: "Crypto", package: "swift-crypto")]),
+    .testTarget(
+      name: "CWTTests",
+      dependencies: ["CWT", "COSE", .product(name: "CBOR", package: "swift-cbor"), .product(name: "Crypto", package: "swift-crypto")],
+      exclude: ["Vectors"]
+    ),
+    .executableTarget(name: "FuzzCOSE", dependencies: ["COSE", "CWT", .product(name: "Crypto", package: "swift-crypto")]),
     .testTarget(name: "FuzzCOSETests", dependencies: ["FuzzCOSE"]),
   ]
 )

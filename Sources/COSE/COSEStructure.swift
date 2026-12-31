@@ -12,35 +12,22 @@ import CBOR
 public enum COSEStructure {
   /// `Sig_structure` for COSE_Sign1.
   public static func signature1(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
-    var writer = Writer(capacity: protectedBytes.count + externalAAD.count + payload.count + 32)
-    writer.arrayHead(4)
-    writer.text("Signature1")
-    writer.bytes(protectedBytes)
-    writer.bytes(externalAAD)
-    writer.bytes(payload)
-    return writer.data
+    Writer.build(count: 4, context: "Signature1", protectedBytes, externalAAD, payload)
   }
 
   /// `Sig_structure` for one COSE_Signature of a COSE_Sign.
   public static func signature(bodyProtectedBytes: Data, signProtectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
-    var writer = Writer(capacity: bodyProtectedBytes.count + signProtectedBytes.count + externalAAD.count + payload.count + 40)
-    writer.arrayHead(5)
-    writer.text("Signature")
-    writer.bytes(bodyProtectedBytes)
-    writer.bytes(signProtectedBytes)
-    writer.bytes(externalAAD)
-    writer.bytes(payload)
-    return writer.data
+    Writer.build(count: 5, context: "Signature", bodyProtectedBytes, signProtectedBytes, externalAAD, payload)
   }
 
   /// `MAC_structure` for COSE_Mac0.
   public static func mac0(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
-    mac(context: "MAC0", protectedBytes: protectedBytes, externalAAD: externalAAD, payload: payload)
+    Writer.build(count: 4, context: "MAC0", protectedBytes, externalAAD, payload)
   }
 
   /// `MAC_structure` for COSE_Mac.
   public static func mac(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
-    mac(context: "MAC", protectedBytes: protectedBytes, externalAAD: externalAAD, payload: payload)
+    Writer.build(count: 4, context: "MAC", protectedBytes, externalAAD, payload)
   }
 
   public enum EncryptionContext: Sendable {
@@ -63,64 +50,80 @@ public enum COSEStructure {
 
   /// `Enc_structure`, the additional authenticated data of an AEAD algorithm.
   public static func encryption(context: EncryptionContext, protectedBytes: Data, externalAAD: Data = Data()) -> Data {
-    var writer = Writer(capacity: protectedBytes.count + externalAAD.count + 32)
-    writer.arrayHead(3)
-    writer.text(context.name)
-    writer.bytes(protectedBytes)
-    writer.bytes(externalAAD)
-    return writer.data
+    Writer.build(count: 3, context: context.name, protectedBytes, externalAAD)
   }
 
-  private static func mac(context: StaticString, protectedBytes: Data, externalAAD: Data, payload: Data) -> Data {
-    var writer = Writer(capacity: protectedBytes.count + externalAAD.count + payload.count + 32)
-    writer.arrayHead(4)
-    writer.text(context)
-    writer.bytes(protectedBytes)
-    writer.bytes(externalAAD)
-    writer.bytes(payload)
-    return writer.data
-  }
-
+  /// Writes `[context, strings...]` into one buffer of exactly the size it needs.
   private struct Writer {
-    var data = Data()
+    let base: UnsafeMutableRawPointer
+    var offset = 0
 
-    init(capacity: Int) {
-      data.reserveCapacity(capacity)
+    static func build(count: UInt8, context: StaticString, _ first: Data, _ second: Data, _ third: Data? = nil, _ fourth: Data? = nil) -> Data {
+      var total = 1 + headSize(context.utf8CodeUnitCount) + context.utf8CodeUnitCount
+      total += headSize(first.count) + first.count + headSize(second.count) + second.count
+      if let third { total += headSize(third.count) + third.count }
+      if let fourth { total += headSize(fourth.count) + fourth.count }
+      var data = Data(count: total)
+      data.withUnsafeMutableBytes { buffer in
+        var writer = Writer(base: buffer.baseAddress!)
+        writer.put(0x80 | count)
+        writer.head(3, UInt64(context.utf8CodeUnitCount))
+        writer.copy(UnsafeRawPointer(context.utf8Start), context.utf8CodeUnitCount)
+        writer.bytes(first)
+        writer.bytes(second)
+        if let third { writer.bytes(third) }
+        if let fourth { writer.bytes(fourth) }
+        precondition(writer.offset == total)
+      }
+      return data
     }
 
-    mutating func arrayHead(_ count: UInt8) {
-      data.append(0x80 | count)
+    static func headSize(_ count: Int) -> Int {
+      switch UInt64(count) {
+      case ..<24: 1
+      case ...0xFF: 2
+      case ...0xFFFF: 3
+      case ...0xFFFF_FFFF: 5
+      default: 9
+      }
+    }
+
+    mutating func put(_ byte: UInt8) {
+      base.storeBytes(of: byte, toByteOffset: offset, as: UInt8.self)
+      offset += 1
+    }
+
+    mutating func copy(_ source: UnsafeRawPointer, _ count: Int) {
+      (base + offset).copyMemory(from: source, byteCount: count)
+      offset += count
     }
 
     mutating func head(_ major: UInt8, _ argument: UInt64) {
       let type = major << 5
       switch argument {
       case ..<24:
-        data.append(type | UInt8(argument))
+        put(type | UInt8(argument))
       case ...0xFF:
-        data.append(type | 24)
-        data.append(UInt8(argument))
+        put(type | 24)
+        put(UInt8(argument))
       case ...0xFFFF:
-        data.append(type | 25)
-        data.append(UInt8(argument >> 8))
-        data.append(UInt8(truncatingIfNeeded: argument))
+        put(type | 25)
+        put(UInt8(argument >> 8))
+        put(UInt8(truncatingIfNeeded: argument))
       case ...0xFFFF_FFFF:
-        data.append(type | 26)
-        for shift in stride(from: 24, through: 0, by: -8) { data.append(UInt8(truncatingIfNeeded: argument >> UInt64(shift))) }
+        put(type | 26)
+        for shift in stride(from: 24, through: 0, by: -8) { put(UInt8(truncatingIfNeeded: argument >> UInt64(shift))) }
       default:
-        data.append(type | 27)
-        for shift in stride(from: 56, through: 0, by: -8) { data.append(UInt8(truncatingIfNeeded: argument >> UInt64(shift))) }
+        put(type | 27)
+        for shift in stride(from: 56, through: 0, by: -8) { put(UInt8(truncatingIfNeeded: argument >> UInt64(shift))) }
       }
     }
 
     mutating func bytes(_ value: Data) {
       head(2, UInt64(value.count))
-      data.append(value)
-    }
-
-    mutating func text(_ value: StaticString) {
-      head(3, UInt64(value.utf8CodeUnitCount))
-      data.append(contentsOf: UnsafeBufferPointer(start: value.utf8Start, count: value.utf8CodeUnitCount))
+      value.withUnsafeBytes { source in
+        if let start = source.baseAddress { copy(start, source.count) }
+      }
     }
   }
 }
