@@ -26,10 +26,25 @@ func constantTimeEqual(_ a: Data, _ b: Data) -> Bool {
   return difference == 0
 }
 
-/// HMAC 256/64, 256/256, 384/384 and 512/512 with a ``SymmetricKey``.
+/// HMAC 256/64, 256/256, 384/384 and 512/512 with a ``SymmetricKey``. The key
+/// must be at least as long as the hash output (RFC 9053 §3.1, RFC 2104 §3).
 extension SymmetricKey: COSEAuthenticator {
-  public func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data {
+  private func requireMinimumLength(for algorithm: COSEAlgorithm) throws(COSEError) {
+    let minimum: Int
     switch algorithm {
+    case .hmacSHA256Truncated64, .hmacSHA256: minimum = 32
+    case .hmacSHA384: minimum = 48
+    case .hmacSHA512: minimum = 64
+    default: return
+    }
+    guard bitCount / 8 >= minimum else {
+      throw .invalidKey("\(algorithm) needs a key of at least \(minimum) bytes")
+    }
+  }
+
+  public func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data {
+    try requireMinimumLength(for: algorithm)
+    return switch algorithm {
     case .hmacSHA256Truncated64: Data(HMAC<SHA256>.authenticationCode(for: message, using: self).prefix(8))
     case .hmacSHA256: Data(HMAC<SHA256>.authenticationCode(for: message, using: self))
     case .hmacSHA384: Data(HMAC<SHA384>.authenticationCode(for: message, using: self))
@@ -39,7 +54,8 @@ extension SymmetricKey: COSEAuthenticator {
   }
 
   public func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
-    switch algorithm {
+    try requireMinimumLength(for: algorithm)
+    return switch algorithm {
     case .hmacSHA256: HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: message, using: self)
     case .hmacSHA384: HMAC<SHA384>.isValidAuthenticationCode(tag, authenticating: message, using: self)
     case .hmacSHA512: HMAC<SHA512>.isValidAuthenticationCode(tag, authenticating: message, using: self)
