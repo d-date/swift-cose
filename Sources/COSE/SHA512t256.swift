@@ -1,5 +1,3 @@
-// ponytail: pure Swift because swift-crypto ships SHA-512/256 only in CryptoExtras (BoringSSL on Apple);
-// swap to the platform API once one exists.
 enum SHA512t256 {
   static let outputLength = 32
 

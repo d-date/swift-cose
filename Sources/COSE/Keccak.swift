@@ -1,4 +1,3 @@
-// ponytail: pure Swift because swift-crypto keeps SHAKE internal; swap to the platform API once one exists.
 enum Keccak {
   private static let roundConstants: [UInt64] = [
     0x0000_0000_0000_0001, 0x0000_0000_0000_8082, 0x8000_0000_0000_808a,
