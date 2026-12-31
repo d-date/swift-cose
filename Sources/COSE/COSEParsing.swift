@@ -53,9 +53,25 @@ enum COSEParsing {
     }
   }
 
-  /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already in a bucket.
-  static func headers(_ protected: CBORMap, _ unprotected: CBORMap, algorithm: COSEAlgorithm) throws(COSEError) -> COSEHeaders {
+  /// The `alg` of `headers`, which must be in `allowed` when that is not `nil`.
+  static func algorithm(of headers: COSEHeaders, requireProtected: Bool, allowed: Set<COSEAlgorithm>?) throws(COSEError) -> COSEAlgorithm {
+    let algorithm = try headers.algorithm(requireProtected: requireProtected)
+    if let allowed, !allowed.contains(algorithm) { throw .unsupportedAlgorithm(algorithm) }
+    return algorithm
+  }
+
+  /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already there.
+  /// An `alg` the caller put in `unprotected` is refused unless `requireProtectedAlgorithm` is `false`.
+  static func headers(
+    _ protected: CBORMap,
+    _ unprotected: CBORMap,
+    algorithm: COSEAlgorithm,
+    requireProtectedAlgorithm: Bool
+  ) throws(COSEError) -> COSEHeaders {
     let label = COSELabel.algorithm.cborValue
+    if requireProtectedAlgorithm, protected[label] == nil, unprotected[label] != nil {
+      throw .invalidFormat("alg must be in the protected header")
+    }
     if let existing = protected[label] ?? unprotected[label] {
       guard existing == algorithm.cborValue else { throw .invalidFormat("alg does not match the signer's or key's algorithm") }
       return try COSEHeaders(protected: protected, unprotected: unprotected)

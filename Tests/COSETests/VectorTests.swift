@@ -86,6 +86,7 @@ import Testing
         protected: original.headers.protected,
         unprotected: original.headers.unprotected,
         externalAAD: keys[0].external,
+        requireProtectedAlgorithm: false,
         using: signer
       )
       try message.verify(using: verifier, externalAAD: keys[0].external, requireProtectedAlgorithm: false)
@@ -100,6 +101,7 @@ import Testing
         protected: original.headers.protected,
         unprotected: original.headers.unprotected,
         externalAAD: keys[0].external,
+        requireProtectedAlgorithm: false,
         signers: entries
       )
       for index in message.signatures.indices {

@@ -14,6 +14,24 @@ import Testing
     #expect(read.signedProtectedBytes.isEmpty)
   }
 
+  @Test func smallIntegerProtectedMapsReadLikeAnyOther() throws {
+    for text in ["A10126", "A20126", "A2012604 05".replacingOccurrences(of: " ", with: ""), "A2011805 0126", "A1011826", "A1011818", "A1013818", "A1"] {
+      let bytes = hex(text)
+      let viaPackage = Result { try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap()).protected }
+      let viaDecoder = Result { try CBORValue(decoding: bytes).mapValue }
+      switch (viaPackage, viaDecoder) {
+      case (.success(let a), .success(let b?)): #expect(a == b && a.entries == b.entries, "\(text)")
+      case (.failure, .success(nil)), (.failure, .failure): break
+      default: Issue.record("\(text) read differently")
+      }
+    }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A201260126"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A10126FF"), unprotected: CBORMap()) }
+    #expect(throws: COSEError.self) {
+      try COSEHeaders(protectedBytes: hex("A10126"), unprotected: CBORMap(), options: CBORDecodingOptions(maxDepth: 1))
+    }
+  }
+
   @Test func protectedBytesAreKeptAsReceived() throws {
     let bytes = hex("A101 FB3FF0000000000000".replacingOccurrences(of: " ", with: ""))
     let headers = try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap())
@@ -274,6 +292,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 }
 
 @Suite struct KeyTests {
+  @Test func keyParameterLabelsMustBeIntegersThatFitOrText() throws {
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .unsigned(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .negative(.max): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, .bytes(Data()): 0])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([2: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 2: 7])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 3: .bytes(Data())])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 4: .array([])])) }
+    #expect(throws: COSEError.self) { try COSEKey(.map([1: 2, 5: 7])) }
+    #expect(try COSEKey(.map([1: 2, .unsigned(UInt64(Int64.max)): 0, .negative(UInt64(Int64.max)): 0, "x": 0])).keyType == .ec2)
+  }
+
   @Test func ecKeysRoundTrip() throws {
     let p256 = P256.Signing.PrivateKey()
     let p384 = P384.Signing.PrivateKey()
@@ -285,6 +315,50 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(try COSEKey(p384.publicKey).p384PublicKey().rawRepresentation == p384.publicKey.rawRepresentation)
     #expect(try COSEKey(p521.publicKey).p521PublicKey().rawRepresentation == p521.publicKey.rawRepresentation)
     #expect(try COSEKey(p256).keyID == nil && COSEKey(p256, keyID: Data([1])).keyID == Data([1]))
+  }
+
+  private func privateParameters(curve: COSECurve, x: Data?, y: CBORValue?, d: Data) throws -> COSEKey {
+    var map = CBORMap()
+    try map.add(1, 2)
+    try map.add(-1, curve.cborValue)
+    if let x { try map.add(-2, .bytes(x)) }
+    if let y { try map.add(-3, y) }
+    try map.add(-4, .bytes(d))
+    return try COSEKey(parameters: map)
+  }
+
+  @Test func ec2PrivateKeysAcceptAnySubsetOfMatchingCoordinates() throws {
+    func check(
+      curve: COSECurve,
+      size: Int,
+      d: Data,
+      raw: Data,
+      load: (COSEKey) throws -> Data
+    ) throws {
+      let x = Data(raw.prefix(size))
+      let y = Data(raw.suffix(size))
+      let odd = (y.last ?? 0) & 1 == 1
+      let accepted: [(Data?, CBORValue?)] = [(nil, nil), (x, nil), (nil, .bytes(y)), (nil, .bool(odd)), (x, .bytes(y)), (x, .bool(odd))]
+      for (x, y) in accepted {
+        #expect(try load(privateParameters(curve: curve, x: x, y: y, d: d)) == d)
+      }
+      var wrongX = x
+      wrongX[0] ^= 1
+      var wrongY = y
+      wrongY[wrongY.count - 1] ^= 1
+      let refused: [(Data?, CBORValue?)] = [
+        (wrongX, nil), (nil, .bytes(wrongY)), (nil, .bool(!odd)), (x, .bytes(wrongY)), (x, .bool(!odd)), (wrongX, .bytes(y)), (nil, .bytes(Data(count: size - 1))), (nil, 1),
+      ]
+      for (x, y) in refused {
+        #expect(throws: COSEError.self) { try load(privateParameters(curve: curve, x: x, y: y, d: d)) }
+      }
+    }
+    let p256 = P256.Signing.PrivateKey()
+    try check(curve: .p256, size: 32, d: p256.rawRepresentation, raw: p256.publicKey.rawRepresentation) { try $0.p256PrivateKey().rawRepresentation }
+    let p384 = P384.Signing.PrivateKey()
+    try check(curve: .p384, size: 48, d: p384.rawRepresentation, raw: p384.publicKey.rawRepresentation) { try $0.p384PrivateKey().rawRepresentation }
+    let p521 = P521.Signing.PrivateKey()
+    try check(curve: .p521, size: 66, d: p521.rawRepresentation, raw: p521.publicKey.rawRepresentation) { try $0.p521PrivateKey().rawRepresentation }
   }
 
   @Test func compressedPointsAreRead() throws {
@@ -335,6 +409,10 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let offCurve = try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 32)))
     #expect(throws: COSEError.self) { try offCurve.p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p384PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.okp(curve: .ed25519, x: Data(count: 32)).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 31))).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(Data(count: 32)), -3: 1]).p256PublicKey() }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -3: .bool(true)]).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p256PrivateKey() }
   }
 
@@ -351,5 +429,238 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let again = try COSEKeySet(decoding: set.encoded)
     #expect(again == set && again.keys(withID: Data([2])) == [b])
     #expect(throws: COSEError.self) { try COSEKeySet(decoding: a.encoded) }
+  }
+}
+
+@Suite struct DecodingOptionsTests {
+  private let strict = CBORDecodingOptions(allowsIndefiniteLength: false)
+  private let indefiniteProtected = "44BF0126FF"
+
+  @Test func optionsReachTheProtectedHeader() throws {
+    let sign1 = hex("84" + indefiniteProtected + "A0F640")
+    let mac0 = hex("84" + indefiniteProtected + "A0F640")
+    let encrypt0 = hex("83" + indefiniteProtected + "A0F6")
+    let sign = hex("84" + "40A0F6" + "81" + "83" + indefiniteProtected + "A040")
+    let mac = hex("85" + "40A0F640" + "81" + "83" + indefiniteProtected + "A0F6")
+    let encrypt = hex("84" + "40A0F6" + "81" + "83" + indefiniteProtected + "A0F6")
+    _ = try COSESign1(decoding: sign1)
+    #expect(throws: COSEError.self) { try COSESign1(decoding: sign1, options: strict) }
+    #expect(throws: COSEError.self) { try COSEMac0(decoding: mac0, options: strict) }
+    #expect(throws: COSEError.self) { try COSEEncrypt0(decoding: encrypt0, options: strict) }
+    #expect(throws: COSEError.self) { try COSESign(decoding: sign, options: strict) }
+    #expect(throws: COSEError.self) { try COSEMac(decoding: mac, options: strict) }
+    #expect(throws: COSEError.self) { try COSEEncrypt(decoding: encrypt, options: strict) }
+    _ = try COSESign(decoding: sign)
+    _ = try COSEMac(decoding: mac)
+    _ = try COSEEncrypt(decoding: encrypt)
+  }
+}
+
+@Suite struct UnprotectedAlgorithmTests {
+  private let payload = Data([1])
+  private let key = P256.Signing.PrivateKey()
+  private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
+  private let unprotectedAlgorithm: CBORMap = [1: -7]
+
+  @Test func signHelpersRefuseAnUnprotectedAlgorithmByDefault() throws {
+    #expect(throws: COSEError.self) { try COSESign1.sign(payload: payload, unprotected: unprotectedAlgorithm, using: key) }
+    #expect(throws: COSEError.self) {
+      try COSESign.sign(payload: payload, signers: [.init(key, unprotected: unprotectedAlgorithm)])
+    }
+    #expect(throws: COSEError.self) {
+      try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], using: mac)
+    }
+    #expect(throws: COSEError.self) {
+      try COSEMac.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], recipients: [recipient], using: mac)
+    }
+  }
+
+  @Test func theCallerCanOptOut() throws {
+    let message = try COSESign1.sign(payload: payload, unprotected: unprotectedAlgorithm, requireProtectedAlgorithm: false, using: key)
+    try message.verify(using: key.publicKey, requireProtectedAlgorithm: false)
+    _ = try COSESign.sign(payload: payload, requireProtectedAlgorithm: false, signers: [.init(key, unprotected: unprotectedAlgorithm)])
+    _ = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: [1: 5], requireProtectedAlgorithm: false, using: mac)
+    _ = try COSEMac.authenticate(
+      payload: payload,
+      algorithm: .hmacSHA256,
+      unprotected: [1: 5],
+      recipients: [recipient],
+      requireProtectedAlgorithm: false,
+      using: mac
+    )
+  }
+
+  private var recipient: COSERecipient {
+    COSERecipient(headers: try! COSEHeaders(), ciphertext: Data())
+  }
+}
+
+@Suite struct PrivateKeyConsistencyTests {
+  private func ec2(_ curve: COSECurve, publicKey: Data, d: Data) throws -> COSEKey {
+    let size = publicKey.count / 2
+    return try .ec2(curve: curve, x: Data(publicKey.prefix(size)), y: .coordinate(Data(publicKey.suffix(size))), d: d)
+  }
+
+  @Test func privateKeysMustMatchTheirPublicCoordinates() throws {
+    let p256 = P256.Signing.PrivateKey()
+    let mismatched256 = try ec2(.p256, publicKey: P256.Signing.PrivateKey().publicKey.rawRepresentation, d: p256.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched256.p256PrivateKey() }
+    #expect(throws: COSEError.self) { try mismatched256.signer() }
+
+    let p384 = P384.Signing.PrivateKey()
+    let mismatched384 = try ec2(.p384, publicKey: P384.Signing.PrivateKey().publicKey.rawRepresentation, d: p384.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched384.p384PrivateKey() }
+
+    let p521 = P521.Signing.PrivateKey()
+    let mismatched521 = try ec2(.p521, publicKey: P521.Signing.PrivateKey().publicKey.rawRepresentation, d: p521.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatched521.p521PrivateKey() }
+
+    let ed = Curve25519.Signing.PrivateKey()
+    let mismatchedEd = try COSEKey.okp(curve: .ed25519, x: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation, d: ed.rawRepresentation)
+    #expect(throws: COSEError.self) { try mismatchedEd.ed25519PrivateKey() }
+    #expect(throws: COSEError.self) { try mismatchedEd.signer() }
+  }
+
+  @Test func matchingKeysStillWork() throws {
+    let p256 = P256.Signing.PrivateKey()
+    #expect(try COSEKey(p256).p256PrivateKey().rawRepresentation == p256.rawRepresentation)
+    let compressed = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(p256.publicKey.rawRepresentation.prefix(32)),
+      y: .isOdd(p256.publicKey.rawRepresentation.last! & 1 == 1),
+      d: p256.rawRepresentation
+    )
+    #expect(try compressed.p256PrivateKey().rawRepresentation == p256.rawRepresentation)
+    let ed = Curve25519.Signing.PrivateKey()
+    #expect(try COSEKey(ed).ed25519PrivateKey().rawRepresentation == ed.rawRepresentation)
+  }
+}
+
+@Suite struct AllowedAlgorithmsTests {
+  private let payload = Data([1, 2, 3])
+  private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
+
+  private struct AcceptsAnything: COSEVerifier, COSEAuthenticator {
+    func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool { true }
+    func authenticationCode(for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Data { Data() }
+    func isValidAuthenticationCode(_ tag: Data, for message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool { true }
+  }
+
+  @Test func signatureAlgorithmOutsideTheSetIsRefusedBeforeAnyCrypto() throws {
+    let key = P256.Signing.PrivateKey()
+    let sign1 = try COSESign1.sign(payload: payload, using: key)
+    try sign1.verify(using: key.publicKey, allowedAlgorithms: [.es256, .es384])
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) { try sign1.verify(using: AcceptsAnything(), allowedAlgorithms: [.es384]) }
+    let sign = try COSESign.sign(payload: payload, signers: [.init(key)])
+    try sign.verifySignature(at: 0, using: key.publicKey, allowedAlgorithms: [.es256])
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try sign.verifySignature(at: 0, using: AcceptsAnything(), allowedAlgorithms: [.es384])
+    }
+  }
+
+  @Test func macDowngradeIsRefused() throws {
+    let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: mac)
+    try short.verify(using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) {
+      try short.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
+    }
+    let full = try COSEMac.authenticate(
+      payload: payload,
+      algorithm: .hmacSHA256,
+      recipients: [COSERecipient(headers: try COSEHeaders(), ciphertext: Data())],
+      using: mac
+    )
+    try full.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try full.verify(using: AcceptsAnything(), allowedAlgorithms: [.hmacSHA512]) }
+    let mac0 = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try mac0.verify(using: AcceptsAnything(), allowedAlgorithms: []) }
+  }
+}
+
+@Suite struct KeyRestrictionTests {
+  private let payload = Data([1, 2, 3])
+  private let key = P256.Signing.PrivateKey()
+
+  @Test func aKeyAlgorithmLimitsTheVerifier() throws {
+    let message = try COSESign1.sign(payload: payload, using: key)
+    try message.verify(using: COSEKey(key.publicKey, algorithm: .es256).verifier())
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try message.verify(using: COSEKey(key.publicKey, algorithm: .esp384).verifier())
+    }
+    #expect(throws: COSEError.unsupportedAlgorithm(.es256)) {
+      try message.verify(using: COSEKey(key.publicKey, algorithm: .esp256).verifier())
+    }
+  }
+
+  @Test func aKeyAlgorithmLimitsTheSigner() throws {
+    let plain = try COSESign1.sign(payload: payload, using: COSEKey(key, algorithm: .es256).signer())
+    #expect(try plain.headers.algorithm() == .es256)
+    let fullySpecified = try COSESign1.sign(payload: payload, using: COSEKey(key, algorithm: .esp256).signer())
+    #expect(try fullySpecified.headers.algorithm() == .esp256)
+    try fullySpecified.verify(using: COSEKey(key.publicKey, algorithm: .esp256).verifier())
+    #expect(throws: COSEError.self) { try COSEKey(key, algorithm: .es384).signer() }
+  }
+
+  @Test func keyOperationsLimitVerifierAndSigner() throws {
+    let signOnly = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(key.publicKey.rawRepresentation.prefix(32)),
+      y: .coordinate(Data(key.publicKey.rawRepresentation.suffix(32))),
+      d: key.rawRepresentation,
+      keyOperations: [.sign]
+    )
+    #expect(throws: COSEError.self) { try signOnly.verifier() }
+    _ = try signOnly.signer()
+    let verifyOnly = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(key.publicKey.rawRepresentation.prefix(32)),
+      y: .coordinate(Data(key.publicKey.rawRepresentation.suffix(32))),
+      d: key.rawRepresentation,
+      keyOperations: [.verify]
+    )
+    #expect(throws: COSEError.self) { try verifyOnly.signer() }
+    _ = try verifyOnly.verifier()
+    let ed = try COSEKey(Curve25519.Signing.PrivateKey(), algorithm: .eddsa)
+    _ = try ed.signer()
+  }
+
+  @Test func keyOperationsAndAlgorithmLimitTheAuthenticator() throws {
+    let raw = SymmetricKey(data: Data(repeating: 9, count: 32))
+    let message = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: raw)
+    let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: raw)
+
+    let both = try COSEKey.symmetric(raw, algorithm: .hmacSHA256, keyOperations: [.macCreate, .macVerify])
+    try message.verify(using: both.authenticator())
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try short.verify(using: both.authenticator()) }
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA512)) {
+      try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA512, using: both.authenticator())
+    }
+
+    let createOnly = try COSEKey.symmetric(raw, keyOperations: [.macCreate])
+    _ = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: createOnly.authenticator())
+    #expect(throws: COSEError.self) { try message.verify(using: createOnly.authenticator()) }
+
+    let verifyOnly = try COSEKey.symmetric(raw, keyOperations: [.macVerify])
+    try message.verify(using: verifyOnly.authenticator())
+    #expect(throws: COSEError.self) { try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: verifyOnly.authenticator()) }
+
+    let unrestricted = try COSEKey.symmetric(raw)
+    try short.verify(using: unrestricted.authenticator())
+    #expect(throws: COSEError.self) { try COSEKey(key.publicKey).authenticator() }
+  }
+}
+
+@Suite struct DescriptionTests {
+  @Test func aValueThatIsNeitherIntegerNorTextPrintsItself() {
+    let value = CBORValue.bytes(Data([1, 2]))
+    let identifier = COSEAlgorithm(uncheckedCBORValue: value)
+    #expect(identifier.description == "\(value)")
+    #expect(identifier.description != "0")
+  }
+
+  @Test func mlDSANamesAreKnown() {
+    #expect(COSEAlgorithm.mldsa44.description == "ML-DSA-44")
+    #expect(COSEAlgorithm.mldsa65.description == "ML-DSA-65")
+    #expect(COSEAlgorithm.mldsa87.description == "ML-DSA-87")
   }
 }

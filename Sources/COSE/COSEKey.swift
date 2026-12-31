@@ -70,20 +70,44 @@ public struct COSEKey: Hashable, Sendable {
   public let parameters: CBORMap
 
   public init(parameters: CBORMap) throws(COSEError) {
-    for entry in parameters where COSELabel(cbor: entry.key) == nil {
-      throw .invalidFormat("Key parameter labels must be integers or text strings")
+    var typeIndex: Int?
+    var idIndex: Int?
+    var algorithmIndex: Int?
+    var operationsIndex: Int?
+    var baseIVIndex: Int?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(let label):
+        guard label <= UInt64(Int64.max) else { throw .invalidFormat("Key parameter labels must be integers or text strings") }
+        switch label {
+        case 1: typeIndex = index
+        case 2: idIndex = index
+        case 3: algorithmIndex = index
+        case 4: operationsIndex = index
+        case 5: baseIVIndex = index
+        default: break
+        }
+      case .negative(let magnitude) where magnitude <= UInt64(Int64.max):
+        break
+      case .negative: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      case .text: break
+      default: throw .invalidFormat("Key parameter labels must be integers or text strings")
+      }
     }
-    guard let type = parameters[Self.keyTypeLabel.cborValue], COSEKeyType(cbor: type) != nil else {
+    guard let typeIndex, COSEKeyType(cbor: entries[typeIndex].value) != nil else {
       throw .invalidFormat("A COSE_Key needs a kty that is an integer or a text string")
     }
-    if let id = parameters[Self.keyIDLabel.cborValue], id.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
-    if let alg = parameters[Self.algorithmLabel.cborValue], COSEAlgorithm(cbor: alg) == nil { throw .invalidFormat("alg must be an integer or a text string") }
-    if let operations = parameters[Self.keyOperationsLabel.cborValue] {
-      guard let list = operations.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
+    if let idIndex, entries[idIndex].value.bytesValue == nil { throw .invalidFormat("kid must be a byte string") }
+    if let algorithmIndex, COSEAlgorithm(cbor: entries[algorithmIndex].value) == nil {
+      throw .invalidFormat("alg must be an integer or a text string")
+    }
+    if let operationsIndex {
+      guard let list = entries[operationsIndex].value.arrayValue, !list.isEmpty, list.allSatisfy({ COSEKeyOperation(cbor: $0) != nil }) else {
         throw .invalidFormat("key_ops must be a non-empty array of integers or text strings")
       }
     }
-    if let iv = parameters[Self.baseIVLabel.cborValue], iv.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
+    if let baseIVIndex, entries[baseIVIndex].value.bytesValue == nil { throw .invalidFormat("Base IV must be a byte string") }
     self.parameters = parameters
   }
 
@@ -229,33 +253,42 @@ public struct COSEKey: Hashable, Sendable {
   // MARK: Conversion to swift-crypto keys
 
   public func p256PublicKey() throws(COSEError) -> P256.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p256, size: 32)
-    return try Self.key { compressed ? try P256.Signing.PublicKey(compressedRepresentation: x963) : try P256.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p256, size: 32) { point, compressed in
+      compressed ? try P256.Signing.PublicKey(compressedRepresentation: point) : try P256.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p384PublicKey() throws(COSEError) -> P384.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p384, size: 48)
-    return try Self.key { compressed ? try P384.Signing.PublicKey(compressedRepresentation: x963) : try P384.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p384, size: 48) { point, compressed in
+      compressed ? try P384.Signing.PublicKey(compressedRepresentation: point) : try P384.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p521PublicKey() throws(COSEError) -> P521.Signing.PublicKey {
-    let (x963, compressed) = try ec2Point(.p521, size: 66)
-    return try Self.key { compressed ? try P521.Signing.PublicKey(compressedRepresentation: x963) : try P521.Signing.PublicKey(x963Representation: x963) }
+    try ec2PublicKey(.p521, size: 66) { point, compressed in
+      compressed ? try P521.Signing.PublicKey(compressedRepresentation: point) : try P521.Signing.PublicKey(x963Representation: point)
+    }
   }
 
   public func p256PrivateKey() throws(COSEError) -> P256.Signing.PrivateKey {
     let d = try privateScalar(.p256, size: 32)
-    return try Self.key { try P256.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P256.Signing.PrivateKey(rawRepresentation: d) }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 32)
+    return key
   }
 
   public func p384PrivateKey() throws(COSEError) -> P384.Signing.PrivateKey {
     let d = try privateScalar(.p384, size: 48)
-    return try Self.key { try P384.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P384.Signing.PrivateKey(rawRepresentation: d) }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 48)
+    return key
   }
 
   public func p521PrivateKey() throws(COSEError) -> P521.Signing.PrivateKey {
     let d = try privateScalar(.p521, size: 66)
-    return try Self.key { try P521.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try P521.Signing.PrivateKey(rawRepresentation: d) }
+    try requireCoordinates(match: key.publicKey.rawRepresentation, size: 66)
+    return key
   }
 
   public func ed25519PublicKey() throws(COSEError) -> Curve25519.Signing.PublicKey {
@@ -265,7 +298,11 @@ public struct COSEKey: Hashable, Sendable {
 
   public func ed25519PrivateKey() throws(COSEError) -> Curve25519.Signing.PrivateKey {
     let d = try okpValue(Self.dLabel)
-    return try Self.key { try Curve25519.Signing.PrivateKey(rawRepresentation: d) }
+    let key = try Self.key { try Curve25519.Signing.PrivateKey(rawRepresentation: d) }
+    if self[Self.xLabel] != nil, try okpValue(Self.xLabel) != key.publicKey.rawRepresentation {
+      throw .invalidKey("d does not match x")
+    }
+    return key
   }
 
   public func symmetricKey() throws(COSEError) -> SymmetricKey {
@@ -275,26 +312,39 @@ public struct COSEKey: Hashable, Sendable {
     return SymmetricKey(data: k)
   }
 
-  /// The public key of an EC2 or Ed25519 key, as a verifier.
+  /// The public key as a verifier. A key with `alg` verifies only that algorithm, and one
+  /// with `key_ops` needs `verify` in it.
   public func verifier() throws(COSEError) -> any COSEVerifier {
+    try requireOperation(.verify)
+    let base: any COSEVerifier
     switch (keyType, curve) {
-    case (.ec2, .p256): try p256PublicKey()
-    case (.ec2, .p384): try p384PublicKey()
-    case (.ec2, .p521): try p521PublicKey()
-    case (.okp, .ed25519): try ed25519PublicKey()
+    case (.ec2, .p256): base = try p256PublicKey()
+    case (.ec2, .p384): base = try p384PublicKey()
+    case (.ec2, .p521): base = try p521PublicKey()
+    case (.okp, .ed25519): base = try ed25519PublicKey()
+    case (.akp, _): base = try akpVerifier()
     default: throw .invalidKey("No verifier for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
+    guard let algorithm else { return base }
+    return AlgorithmRestrictedVerifier(base: base, allowed: algorithm)
   }
 
-  /// The private key of an EC2 or Ed25519 key, as a signer.
+  /// The private key as a signer. A key with `alg` signs with that algorithm, which must fit the
+  /// key, and one with `key_ops` needs `sign` in it.
   public func signer() throws(COSEError) -> any COSESigner {
+    try requireOperation(.sign)
+    let base: any COSESigner
     switch (keyType, curve) {
-    case (.ec2, .p256): try p256PrivateKey()
-    case (.ec2, .p384): try p384PrivateKey()
-    case (.ec2, .p521): try p521PrivateKey()
-    case (.okp, .ed25519): try ed25519PrivateKey()
+    case (.ec2, .p256): base = try p256PrivateKey()
+    case (.ec2, .p384): base = try p384PrivateKey()
+    case (.ec2, .p521): base = try p521PrivateKey()
+    case (.okp, .ed25519): base = try ed25519PrivateKey()
+    case (.akp, _): base = try akpSigner()
     default: throw .invalidKey("No signer for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
+    guard let algorithm, algorithm != base.algorithm else { return base }
+    guard curveAlgorithms.contains(algorithm) else { throw .invalidKey("alg \(algorithm) does not fit this key") }
+    return KeyDeclaredSigner(base: base, algorithm: algorithm)
   }
 
   private static func key<K>(_ make: () throws -> K) throws(COSEError) -> K {
@@ -305,16 +355,68 @@ public struct COSEKey: Hashable, Sendable {
     }
   }
 
-  /// The SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit).
-  private func ec2Point(_ curve: COSECurve, size: Int) throws(COSEError) -> (Data, compressed: Bool) {
-    guard keyType == .ec2, self.curve == curve, let x = self[Self.xLabel]?.bytesValue, x.count == size else {
+  /// Hands `make` the SEC1 point of an EC2 key (uncompressed, or compressed with a `y` sign bit),
+  /// assembled on the stack.
+  private func ec2PublicKey<Key>(
+    _ curve: COSECurve,
+    size: Int,
+    _ make: (UnsafeRawBufferPointer, _ compressed: Bool) throws -> Key
+  ) throws(COSEError) -> Key {
+    var type: CBORValue?
+    var curveValue: CBORValue?
+    var xValue: CBORValue?
+    var yValue: CBORValue?
+    let entries = parameters.entries
+    for index in entries.indices {
+      switch entries[index].key {
+      case .unsigned(1): type = entries[index].value
+      case .negative(0): curveValue = entries[index].value
+      case .negative(1): xValue = entries[index].value
+      case .negative(2): yValue = entries[index].value
+      default: break
+      }
+    }
+    guard type == COSEKeyType.ec2.cborValue, curveValue == curve.cborValue, case .bytes(let x)? = xValue, x.count == size else {
       throw .invalidKey("Not an EC2 key on \(curve) with a \(size)-byte x")
     }
-    switch self[Self.yLabel] {
-    case .bytes(let y)? where y.count == size:
-      return (Data([0x04]) + x + y, false)
+    let y: Data?
+    let prefix: UInt8
+    switch yValue {
+    case .bytes(let value)? where value.count == size:
+      y = value
+      prefix = 0x04
     case .bool(let odd)?:
-      return (Data([odd ? 0x03 : 0x02]) + x, true)
+      y = nil
+      prefix = odd ? 0x03 : 0x02
+    default:
+      throw .invalidKey("y must be a \(size)-byte string or a boolean")
+    }
+    do {
+      return try withUnsafeTemporaryAllocation(byteCount: 1 + 2 * size, alignment: 1) { point in
+        point[0] = prefix
+        x.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[1...size]))
+        if let y { y.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: point[(size + 1)...])) }
+        return try make(UnsafeRawBufferPointer(rebasing: point[0..<(y == nil ? 1 + size : 1 + 2 * size)]), y == nil)
+      }
+    } catch {
+      throw .invalidKey("\(error)")
+    }
+  }
+
+  /// Compares the `x` and `y` that are present with the public key derived from `d`.
+  /// Private keys need only `d` (RFC 9053 §7.1.1), so an absent coordinate is not an error.
+  private func requireCoordinates(match raw: Data, size: Int) throws(COSEError) {
+    let derivedY = raw.suffix(size)
+    if let x = self[Self.xLabel] {
+      guard x.bytesValue == Data(raw.prefix(size)) else { throw .invalidKey("d does not match x") }
+    }
+    switch self[Self.yLabel] {
+    case nil:
+      break
+    case .bytes(let y)?:
+      guard y == Data(derivedY) else { throw .invalidKey("d does not match y") }
+    case .bool(let odd)?:
+      guard odd == ((derivedY.last ?? 0) & 1 == 1) else { throw .invalidKey("d does not match y") }
     default:
       throw .invalidKey("y must be a \(size)-byte string or a boolean")
     }

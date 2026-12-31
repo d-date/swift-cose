@@ -22,22 +22,22 @@ public struct COSERecipient: Hashable, Sendable {
     self.recipients = recipients?.isEmpty == true ? nil : recipients
   }
 
-  init(_ value: CBORValue) throws(COSEError) {
+  init(_ value: CBORValue, options: CBORDecodingOptions) throws(COSEError) {
     guard case .array(let array) = value, array.count == 3 || array.count == 4 else {
       throw .invalidFormat("COSE_recipient is an array of 3 or 4 elements")
     }
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     ciphertext = try COSEParsing.optionalBytes(array[2], "The ciphertext")
-    recipients = array.count == 4 ? try Self.list(array[3]) : nil
+    recipients = array.count == 4 ? try Self.list(array[3], options: options) : nil
   }
 
-  static func list(_ value: CBORValue) throws(COSEError) -> [COSERecipient] {
+  static func list(_ value: CBORValue, options: CBORDecodingOptions) throws(COSEError) -> [COSERecipient] {
     guard let items = value.arrayValue, !items.isEmpty else {
       throw .invalidFormat("The recipients are a non-empty array")
     }
     var recipients: [COSERecipient] = []
     recipients.reserveCapacity(items.count)
-    for item in items { recipients.append(try COSERecipient(item)) }
+    for item in items { recipients.append(try COSERecipient(item, options: options)) }
     return recipients
   }
 
@@ -64,15 +64,15 @@ public struct COSEMac0: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 17.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Mac0", counts: 4...4)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     payload = try COSEParsing.optionalBytes(array[2], "The payload")
     authenticationTag = try COSEParsing.bytes(array[3], "The tag")
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
@@ -98,15 +98,17 @@ public struct COSEMac0: Hashable, Sendable {
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
   }
 
-  /// `alg` is added to the protected header unless a bucket already has it.
+  /// `alg` is added to the protected header unless it is already there; one in `unprotected` is
+  /// refused unless `requireProtectedAlgorithm` is `false`.
   public static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,
@@ -114,9 +116,10 @@ public struct COSEMac0: Hashable, Sendable {
     unprotected: CBORMap = CBORMap(),
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using key: some COSEAuthenticator
   ) throws(COSEError) -> COSEMac0 {
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.mac0(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return COSEMac0(
       headers: headers,
@@ -128,7 +131,7 @@ public struct COSEMac0: Hashable, Sendable {
 
 /// COSE_Mac (RFC 9052 §6.1), `[protected, unprotected, payload, tag, [+ COSE_recipient]]`.
 ///
-/// ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:understoodCriticalLabels:)``
+/// ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
 /// checks the tag against a key the caller already holds, as with direct keys;
 /// recovering that key from the recipients is the caller's job.
 public struct COSEMac: Hashable, Sendable {
@@ -150,16 +153,16 @@ public struct COSEMac: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 97.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Mac", counts: 5...5)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     payload = try COSEParsing.optionalBytes(array[2], "The payload")
     authenticationTag = try COSEParsing.bytes(array[3], "The tag")
-    recipients = try COSERecipient.list(array[4])
+    recipients = try COSERecipient.list(array[4], options: options)
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
@@ -188,10 +191,11 @@ public struct COSEMac: Hashable, Sendable {
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .invalidSignature }
   }
@@ -204,10 +208,11 @@ public struct COSEMac: Hashable, Sendable {
     recipients: [COSERecipient],
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using key: some COSEAuthenticator
   ) throws(COSEError) -> COSEMac {
     guard !recipients.isEmpty else { throw .invalidFormat("COSE_Mac needs at least one recipient") }
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.mac(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return try COSEMac(
       headers: headers,

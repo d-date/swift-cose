@@ -22,15 +22,15 @@ public struct COSESign1: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 18.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Sign1", counts: 4...4)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     payload = try COSEParsing.optionalBytes(array[2], "The payload")
     signature = try COSEParsing.bytes(array[3], "The signature")
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
@@ -55,31 +55,36 @@ public struct COSESign1: Hashable, Sendable {
   ///
   /// - Parameters:
   ///   - requireProtectedAlgorithm: whether `alg` must be in the protected bucket.
+  ///   - allowedAlgorithms: when not `nil`, the only `alg` values accepted; any other throws
+  ///     ``COSEError/unsupportedAlgorithm(_:)`` before the verifier runs.
   ///   - understoodCriticalLabels: the `crit` labels the caller handles; any other fails.
   public func verify(
     using verifier: some COSEVerifier,
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     try headers.requireUnderstood(understoodCriticalLabels)
-    let algorithm = try headers.algorithm(requireProtected: requireProtectedAlgorithm)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     let message = try toBeSigned(externalAAD: externalAAD, detachedPayload: detachedPayload)
     guard try verifier.isValidSignature(signature, over: message, algorithm: algorithm) else { throw .invalidSignature }
   }
 
   /// Signs `payload`, which is left out of the message when `detach` is set.
-  /// `alg` is added to the protected header unless a bucket already has it.
+  /// `alg` is added to the protected header unless it is already there; one in `unprotected` is
+  /// refused unless `requireProtectedAlgorithm` is `false`.
   public static func sign(
     payload: Data,
     protected: CBORMap = CBORMap(),
     unprotected: CBORMap = CBORMap(),
     externalAAD: Data = Data(),
     detach: Bool = false,
+    requireProtectedAlgorithm: Bool = true,
     using signer: some COSESigner
   ) throws(COSEError) -> COSESign1 {
-    let headers = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm)
+    let headers = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.signature1(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
     return COSESign1(headers: headers, payload: detach ? nil : payload, signature: try signer.signature(over: message))
   }

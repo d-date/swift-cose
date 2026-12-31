@@ -21,14 +21,14 @@ public struct COSEEncrypt0: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 16.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Encrypt0", counts: 3...3)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     ciphertext = try COSEParsing.optionalBytes(array[2], "The ciphertext")
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
@@ -64,15 +64,15 @@ public struct COSEEncrypt: Hashable, Sendable {
   }
 
   /// Reads the array, with or without tag 96.
-  public init(_ value: CBORValue) throws(COSEError) {
+  public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Encrypt", counts: 4...4)
-    headers = try COSEHeaders(array)
+    headers = try COSEHeaders(array, options: options)
     ciphertext = try COSEParsing.optionalBytes(array[2], "The ciphertext")
-    recipients = try COSERecipient.list(array[3])
+    recipients = try COSERecipient.list(array[3], options: options)
   }
 
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
-    try self.init(try decodeCBOR(data, options: options))
+    try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
   public func cborValue(tagged: Bool = true) -> CBORValue {
