@@ -109,8 +109,14 @@ public struct COSESign: Hashable, Sendable {
   ///
   /// The parameters are those of ``COSESign1/verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
   /// `alg` is read from the signature's headers, and `crit` is checked in both the body's and the
-  /// signature's. Throws as that method does, and ``COSEError/invalidFormat(_:)`` as
-  /// ``toBeSigned(forSignatureAt:externalAAD:detachedPayload:)`` does.
+  /// signature's.
+  ///
+  /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for an index or payload that
+  /// ``toBeSigned(forSignatureAt:externalAAD:detachedPayload:)`` refuses;
+  /// ``COSEError/criticalHeaderNotUnderstood(_:)`` for the body's `crit`, then the signature's;
+  /// ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; and
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` that `allowedAlgorithms` or the verifier
+  /// refuses.
   public func verifySignature(
     at index: Int,
     using verifier: some COSEVerifier,

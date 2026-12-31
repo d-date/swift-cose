@@ -59,7 +59,10 @@ private func signed(_ body: () throws -> Data) throws(COSEError) -> Data {
 
 /// Signs ES256 with a P-256 key, or ESP256 through `declaring(.esp256)`.
 extension P256.Signing.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/es256``.
   public var algorithm: COSEAlgorithm { .es256 }
+  /// `r` and `s` in 64 bytes (RFC 9053 §2.1), over the SHA-256 digest of `message`. Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try signed { try signature(for: message).rawRepresentation }
   }
@@ -69,7 +72,10 @@ extension P256.Signing.PrivateKey: COSESigner {
   /// A P-256 key in the Secure Enclave. It writes ES256, or ESP256 through `declaring(.esp256)`,
   /// and its `publicKey` is a `P256.Signing.PublicKey`, which verifies.
   extension SecureEnclave.P256.Signing.PrivateKey: COSESigner {
+    /// Always ``COSEAlgorithm/es256``.
     public var algorithm: COSEAlgorithm { .es256 }
+    /// `r` and `s` in 64 bytes (RFC 9053 §2.1), over the SHA-256 digest of `message`, made in the
+    /// Secure Enclave. Throws ``COSEError/invalidKey(_:)`` if the Secure Enclave fails to sign.
     public func signature(over message: Data) throws(COSEError) -> Data {
       try signed { try signature(for: message).rawRepresentation }
     }
@@ -78,7 +84,10 @@ extension P256.Signing.PrivateKey: COSESigner {
 
 /// Signs ES384 with a P-384 key, or ESP384 through `declaring(.esp384)`.
 extension P384.Signing.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/es384``.
   public var algorithm: COSEAlgorithm { .es384 }
+  /// `r` and `s` in 96 bytes (RFC 9053 §2.1), over the SHA-384 digest of `message`. Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try signed { try signature(for: message).rawRepresentation }
   }
@@ -86,7 +95,10 @@ extension P384.Signing.PrivateKey: COSESigner {
 
 /// Signs ES512 with a P-521 key, or ESP512 through `declaring(.esp512)`.
 extension P521.Signing.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/es512``.
   public var algorithm: COSEAlgorithm { .es512 }
+  /// `r` and `s` in 132 bytes (RFC 9053 §2.1), over the SHA-512 digest of `message`. Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try signed { try signature(for: message).rawRepresentation }
   }
@@ -94,7 +106,10 @@ extension P521.Signing.PrivateKey: COSESigner {
 
 /// Signs EdDSA with an Ed25519 key, or Ed25519 (-19) through `declaring(.ed25519)`.
 extension Curve25519.Signing.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/eddsa``.
   public var algorithm: COSEAlgorithm { .eddsa }
+  /// The 64-byte Ed25519 signature over `message` (RFC 9053 §2.2). Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try signed { try signature(for: message) }
   }

@@ -11,6 +11,8 @@ import Crypto
 public struct COSEKeyType: COSEIdentifier {
   /// The key type as a CBOR integer or text string.
   public let cborValue: CBORValue
+  /// `value` as it is, unchecked: it must be an integer or a text string. Use
+  /// ``COSEIdentifier/init(cbor:)`` for untrusted input.
   public init(uncheckedCBORValue value: CBORValue) { cborValue = value }
 
   /// OKP (1), an octet key pair such as Ed25519 (RFC 9053 §7.2).
@@ -25,6 +27,8 @@ public struct COSEKeyType: COSEIdentifier {
 public struct COSECurve: COSEIdentifier {
   /// The curve as a CBOR integer or text string.
   public let cborValue: CBORValue
+  /// `value` as it is, unchecked: it must be an integer or a text string. Use
+  /// ``COSEIdentifier/init(cbor:)`` for untrusted input.
   public init(uncheckedCBORValue value: CBORValue) { cborValue = value }
 
   /// P-256 (1), an EC2 curve.
@@ -47,6 +51,8 @@ public struct COSECurve: COSEIdentifier {
 public struct COSEKeyOperation: COSEIdentifier {
   /// The operation as a CBOR integer or text string.
   public let cborValue: CBORValue
+  /// `value` as it is, unchecked: it must be an integer or a text string. Use
+  /// ``COSEIdentifier/init(cbor:)`` for untrusted input.
   public init(uncheckedCBORValue value: CBORValue) { cborValue = value }
 
   /// `sign` (1). ``COSEKey/signer()`` needs it when the key has `key_ops`.
@@ -191,11 +197,13 @@ public struct COSEKey: Hashable, Sendable {
     case isOdd(Bool)
   }
 
-  /// An EC2 key (RFC 9053 §7.1.1): a public key, or a private one with `d`. The coordinates
-  /// are written as given and checked only on conversion.
+  /// An EC2 key (RFC 9053 §7.1.1): a public key, or a private one with `d`. `curve` and the
+  /// coordinates are written as given and checked only on conversion or use, which throws
+  /// ``COSEError/invalidKey(_:)``.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an identifier made
-  /// with `init(uncheckedCBORValue:)` that is neither an integer nor a text string.
+  /// Throws ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an `algorithm` or
+  /// `keyOperations` entry made with `init(uncheckedCBORValue:)` that is neither an integer nor a
+  /// text string.
   public static func ec2(
     curve: COSECurve,
     x: Data,
@@ -219,11 +227,13 @@ public struct COSEKey: Hashable, Sendable {
     return try COSEKey(parameters: map)
   }
 
-  /// An OKP key (RFC 9053 §7.2): a public key, or a private one with `d`. The values are
-  /// written as given and checked only on conversion.
+  /// An OKP key (RFC 9053 §7.2): a public key, or a private one with `d`. `curve` and the
+  /// values are written as given and checked only on conversion or use, which throws
+  /// ``COSEError/invalidKey(_:)``.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an identifier made
-  /// with `init(uncheckedCBORValue:)` that is neither an integer nor a text string.
+  /// Throws ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an `algorithm` or
+  /// `keyOperations` entry made with `init(uncheckedCBORValue:)` that is neither an integer nor a
+  /// text string.
   public static func okp(
     curve: COSECurve,
     x: Data,

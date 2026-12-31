@@ -12,6 +12,8 @@ public struct COSEAlgorithm: COSEIdentifier {
   /// The identifier as a CBOR integer or text string.
   public let cborValue: CBORValue
 
+  /// `value` as it is, unchecked: it must be an integer or a text string. Use
+  /// ``COSEIdentifier/init(cbor:)`` for untrusted input.
   public init(uncheckedCBORValue value: CBORValue) {
     cborValue = value
   }

@@ -19,7 +19,7 @@ public enum CWT: Hashable, Sendable {
   case sign(COSESign)
   /// A CWT MACed with a key the parties share.
   case mac0(COSEMac0)
-  /// A CWT MACed, with recipients that carry the key.
+  /// A CWT MACed, with recipients that identify or carry the key.
   case mac(COSEMac)
   /// An encrypted CWT; this package reads and writes the structure only.
   case encrypt0(COSEEncrypt0)

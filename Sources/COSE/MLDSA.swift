@@ -31,7 +31,10 @@ private func mldsaSigned(_ body: () throws -> Data) throws(COSEError) -> Data {
 /// Signs ML-DSA-65 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA65.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/mldsa65``.
   public var algorithm: COSEAlgorithm { .mldsa65 }
+  /// The ML-DSA-65 signature over `message` with an empty context string (RFC 9964 §5). Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try mldsaSigned { try signature(for: message) }
   }
@@ -40,7 +43,10 @@ extension MLDSA65.PrivateKey: COSESigner {
 /// Signs ML-DSA-87 with an empty context string.
 @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 extension MLDSA87.PrivateKey: COSESigner {
+  /// Always ``COSEAlgorithm/mldsa87``.
   public var algorithm: COSEAlgorithm { .mldsa87 }
+  /// The ML-DSA-87 signature over `message` with an empty context string (RFC 9964 §5). Throws
+  /// ``COSEError/invalidKey(_:)`` if swift-crypto fails to sign.
   public func signature(over message: Data) throws(COSEError) -> Data {
     try mldsaSigned { try signature(for: message) }
   }
