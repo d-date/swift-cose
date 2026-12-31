@@ -376,7 +376,7 @@ private typealias Verifier = CWT.Verifier
     let mac = try COSEMac.authenticate(payload: claims.encoded, algorithm: .hmacSHA256, recipients: [recipient], using: secret)
     #expect(try CWT.mac(mac).verifiedContent(using: .authentication(secret)) == .claims(claims))
 
-    let mac0 = try CWT.maced(.claims(claims), algorithm: .hmacSHA256, using: secret)
+    let mac0 = try CWT.authenticated(.claims(claims), algorithm: .hmacSHA256, using: secret)
     #expect(try mac0.verifiedContent(using: .authentication(secret)) == .claims(claims))
     #expect(throws: CWTError.cose(.verificationFailed)) { try mac0.verifiedContent(using: .authentication(SymmetricKey(size: .bits256))) }
   }
@@ -406,7 +406,7 @@ private typealias Verifier = CWT.Verifier
     let innerKey = P256.Signing.PrivateKey()
     let outerKey = SymmetricKey(size: .bits256)
     let inner = try CWT.signed(.claims(claims), using: innerKey)
-    let outer = try CWT.maced(.nested(inner), algorithm: .hmacSHA256, protected: [3: 61], using: outerKey)
+    let outer = try CWT.authenticated(.nested(inner), algorithm: .hmacSHA256, protected: [3: 61], using: outerKey)
     #expect(outer.declaresCWTContentType)
     #expect(!inner.declaresCWTContentType)
 

@@ -290,7 +290,7 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// A COSE_Mac0 over `content`.
-  public static func maced(
+  public static func authenticated(
     _ content: CWTContent,
     algorithm: COSEAlgorithm,
     protected: CBORMap = CBORMap(),

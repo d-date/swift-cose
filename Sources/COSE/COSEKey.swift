@@ -135,7 +135,7 @@ public struct COSEKey: Hashable, Sendable {
   public var curve: COSECurve? { self[Self.curveLabel].flatMap { COSECurve(cbor: $0) } }
 
   /// The y coordinate of an EC2 key: the coordinate itself, or the sign bit of a compressed point.
-  public enum Y: Hashable, Sendable {
+  public enum YCoordinate: Hashable, Sendable {
     case coordinate(Data)
     case isOdd(Bool)
   }
@@ -143,7 +143,7 @@ public struct COSEKey: Hashable, Sendable {
   public static func ec2(
     curve: COSECurve,
     x: Data,
-    y: Y,
+    y: YCoordinate,
     d: Data? = nil,
     keyID: Data? = nil,
     algorithm: COSEAlgorithm? = nil,
