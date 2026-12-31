@@ -124,6 +124,8 @@ swift-cose follows [Semantic Versioning](https://semver.org). It covers the publ
 
 The public API exposes swift-cbor types such as `CBORValue` and `CBORMap`, so a major release of swift-cbor means a major release of swift-cose.
 
+A patch release never raises the Swift tools version or a minimum platform version. A minor release can, and its release notes say so.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
