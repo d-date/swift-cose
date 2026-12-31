@@ -3,22 +3,18 @@ import COSE
 import Crypto
 
 import Foundation
+import Synchronization
 
-/// Work and error counts per benchmark, printed to stderr when the process ends so that a
-/// benchmark that does nothing, or fails, shows.
-final class Tally: @unchecked Sendable {
-  var runs = 0
-  var work = 0
-  var errors = 0
-}
+/// Work and error counts of one benchmark, printed to stderr once it has run so that a benchmark
+/// that does nothing, or fails, shows.
+final class Tally: Sendable {
+  let runs = Atomic(0)
+  let work = Atomic(0)
+  let errors = Atomic(0)
 
-nonisolated(unsafe) var tallies: [String: Tally] = [:]
-
-func report() {
-  for (name, tally) in tallies.sorted(by: { $0.key < $1.key }) where tally.runs + tally.errors > 0 {
-    FileHandle.standardError.write(
-      Data("work \(name) runs=\(tally.runs) sum=\(tally.work) errors=\(tally.errors)\n".utf8)
-    )
+  func report(_ name: String) {
+    let counts = "runs=\(runs.load(ordering: .relaxed)) sum=\(work.load(ordering: .relaxed)) errors=\(errors.load(ordering: .relaxed))"
+    FileHandle.standardError.write(Data("work \(name) \(counts)\n".utf8))
   }
 }
 
@@ -31,13 +27,13 @@ func fail(_ message: String) -> Never {
 /// process that runs one benchmark holds the data of that one workload only. Before the first
 /// timed run it checks that the fixture is the one expected, that the workload returns the work
 /// expected, and that a tampered message is refused.
-final class Lazy: @unchecked Sendable {
+final class Lazy {
   let name: String
-  let build: @Sendable () -> Case
+  let build: () -> Case
   let expectedDigest: UInt64
   private var built: Case?
 
-  init(_ name: String, expectedDigest: UInt64, build: @escaping @Sendable () -> Case) {
+  init(_ name: String, expectedDigest: UInt64, build: @escaping () -> Case) {
     self.name = name
     self.expectedDigest = expectedDigest
     self.build = build
@@ -61,9 +57,8 @@ final class Lazy: @unchecked Sendable {
 
 let metrics: [BenchmarkMetric] = [.wallClock, .mallocCountTotal, .mallocBytesCount, .peakMemoryResident]
 
-func register(_ name: String, _ body: @escaping @Sendable () throws -> Int) {
+func register(_ name: String, _ body: @escaping () throws -> Int) {
   let tally = Tally()
-  tallies[name] = tally
   Benchmark(
     name,
     configuration: .init(
@@ -77,17 +72,19 @@ func register(_ name: String, _ body: @escaping @Sendable () throws -> Int) {
     for _ in benchmark.scaledIterations {
       do {
         let result = try body()
-        tally.runs += 1
-        tally.work &+= result
+        tally.runs.wrappingAdd(1, ordering: .relaxed)
+        tally.work.wrappingAdd(result, ordering: .relaxed)
         blackHole(result)
       } catch {
-        tally.errors += 1
+        tally.errors.wrappingAdd(1, ordering: .relaxed)
       }
     }
+  } teardown: {
+    tally.report(name)
   }
 }
 
-func registerCase(_ name: String, digest: UInt64, null: Bool = true, build: @escaping @Sendable () -> Case) {
+func registerCase(_ name: String, digest: UInt64, null: Bool = true, build: @escaping () -> Case) {
   let lazy = Lazy(name, expectedDigest: digest, build: build)
   register("\(name)/verify") { try lazy.get().verify() }
   register("\(name)/bare") { try lazy.get().bare() }
@@ -111,7 +108,7 @@ func registerHash(_ size: Int, _ label: String) {
   ]
   for (name, expected, run) in hashes {
     let full = "\(sizeName)/\(name)"
-    final class Input: @unchecked Sendable { var bytes: [UInt8]? }
+    final class Input { var bytes: [UInt8]? }
     let input = Input()
     register(full) {
       if input.bytes == nil {
@@ -137,5 +134,4 @@ let benchmarks: @Sendable () -> Void = {
   registerCase("6-cwt", digest: Expectations.cwt) { Fixtures.cwt() }
   registerHash(1024, "1KiB")
   registerHash(1 << 20, "1MiB")
-  atexit { report() }
 }
