@@ -15,10 +15,11 @@ public struct COSERecipient: Hashable, Sendable {
   /// `nil` when the array has no fourth element.
   public let recipients: [COSERecipient]?
 
+  /// An empty `recipients` is the same as `nil`: COSE has no empty recipient list.
   public init(headers: COSEHeaders, ciphertext: Data?, recipients: [COSERecipient]? = nil) {
     self.headers = headers
     self.ciphertext = ciphertext
-    self.recipients = recipients
+    self.recipients = recipients?.isEmpty == true ? nil : recipients
   }
 
   init(_ value: CBORValue, options: CBORDecodingOptions) throws(COSEError) {
@@ -142,7 +143,9 @@ public struct COSEMac: Hashable, Sendable {
   public let authenticationTag: Data
   public let recipients: [COSERecipient]
 
-  public init(headers: COSEHeaders, payload: Data?, authenticationTag: Data, recipients: [COSERecipient]) {
+  /// Throws if `recipients` is empty.
+  public init(headers: COSEHeaders, payload: Data?, authenticationTag: Data, recipients: [COSERecipient]) throws(COSEError) {
+    guard !recipients.isEmpty else { throw .invalidFormat("A COSE_Mac needs at least one recipient") }
     self.headers = headers
     self.payload = payload
     self.authenticationTag = authenticationTag
@@ -211,7 +214,7 @@ public struct COSEMac: Hashable, Sendable {
     guard !recipients.isEmpty else { throw .invalidFormat("COSE_Mac needs at least one recipient") }
     let headers = try COSEParsing.headers(protected, unprotected, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let message = COSEStructure.mac(protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD, payload: payload)
-    return COSEMac(
+    return try COSEMac(
       headers: headers,
       payload: detach ? nil : payload,
       authenticationTag: try key.authenticationCode(for: message, algorithm: algorithm),
