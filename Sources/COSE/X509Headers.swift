@@ -95,7 +95,9 @@ extension COSEHeaders {
   }
 
   /// The `x5u` URI, carried as written and never fetched; `nil` without the parameter.
-  /// `requireProtected` as in ``x5chain(requireProtected:)``.
+  /// `requireProtected` as in ``x5chain(requireProtected:)``. A protected `x5u` covers the URI
+  /// only, so the certificates it returns still need a protected `x5t` or `external_aad` that
+  /// covers them.
   public func x5u(requireProtected: Bool = false) throws(COSEError) -> String? {
     guard let value = try value(.x5u, requireProtected: requireProtected) else { return nil }
     guard let uri = value.textValue else { throw .invalidFormat("x5u must be a text string") }
