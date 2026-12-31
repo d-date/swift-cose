@@ -49,7 +49,7 @@ import CWT
 
 var claims = CWTClaims()
 claims.issuer = "coap://as.example.com"
-claims.expirationTime = .integer(1_444_064_944)
+claims.expirationTime = CWTNumericDate(Date(timeIntervalSinceNow: 3600))
 try claims.set(true, for: "custom")                    // unregistered claims by int or text label
 
 let token = try CWT.signed(.claims(claims), using: key)
