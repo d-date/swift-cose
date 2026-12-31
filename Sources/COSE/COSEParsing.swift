@@ -70,7 +70,6 @@ enum COSEParsing {
     key: some COSEAuthenticator
   ) throws(COSEError) -> COSEAlgorithm {
     let algorithm = try algorithm(of: headers, requireProtected: requireProtected, allowed: allowed)
-    // ponytail: only a COSEKey's authenticator can opt in; add a COSEAuthenticator requirement (with a default) if other key-bound authenticators need to.
     if allowed == nil, algorithm == .hmacSHA256Truncated64, (key as? KeyRestrictedAuthenticator)?.allowed != algorithm {
       throw .unsupportedAlgorithm(algorithm)
     }

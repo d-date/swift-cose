@@ -6,6 +6,8 @@ import Foundation
 private enum Keys {
   static let verifier = P256.Signing.PrivateKey().publicKey
   static let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
+  /// Every HMAC the key can check, so inputs with HMAC 256/64 still reach the tag compare.
+  static let macAlgorithms: Set<COSEAlgorithm> = [.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512]
 }
 
 #if FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
@@ -38,7 +40,12 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
     _ = try? message.verify(using: Keys.verifier, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
   }
   if let message = try? COSEMac0(decoding: bytes) {
-    _ = try? message.verify(using: Keys.authenticator, detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false)
+    _ = try? message.verify(
+      using: Keys.authenticator,
+      detachedPayload: message.payload == nil ? Data() : nil,
+      requireProtectedAlgorithm: false,
+      allowedAlgorithms: Keys.macAlgorithms
+    )
   }
   func readX509(_ headers: COSEHeaders) {
     let certificates = (try? headers.x5chain()) ?? (try? headers.x5bag()) ?? nil
@@ -59,7 +66,10 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
 
   if let message = try? CWT(decoding: bytes) {
     _ = try? message.verifiedContent(using: .signature(Keys.verifier), options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false))
-    _ = try? message.verifiedContent(using: .authentication(Keys.authenticator), options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false))
+    _ = try? message.verifiedContent(
+      using: .authentication(Keys.authenticator),
+      options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false, allowedAlgorithms: Keys.macAlgorithms)
+    )
   }
   if let key = try? COSEKey(decoding: bytes) {
     _ = try? key.p256PublicKey()

@@ -164,7 +164,9 @@ public enum CWT: Hashable, Sendable {
     public var externalAAD: Data
     public var detachedPayload: Data?
     public var requireProtectedAlgorithm: Bool
-    /// The algorithms the message's `alg` may name; `nil` takes any the key accepts.
+    /// The algorithms the message's `alg` may name; `nil` takes any the key accepts, except that
+    /// a MAC with HMAC 256/64 needs it named here or a ``COSEKey`` authenticator whose `alg` is
+    /// HMAC 256/64.
     public var allowedAlgorithms: Set<COSEAlgorithm>?
     public var understoodCriticalLabels: Set<COSELabel>
     /// Which signature of a COSE_Sign the verifier checks.

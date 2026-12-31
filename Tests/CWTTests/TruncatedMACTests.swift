@@ -9,7 +9,7 @@ import Testing
     let key = SymmetricKey(data: Data(repeating: 7, count: 32))
     var claims = CWTClaims()
     claims.issuer = "coap://as.example.com"
-    let cwt = try CWT.maced(.claims(claims), algorithm: .hmacSHA256Truncated64, using: key)
+    let cwt = try CWT.authenticated(.claims(claims), algorithm: .hmacSHA256Truncated64, using: key)
     #expect(throws: CWTError.cose(.unsupportedAlgorithm(.hmacSHA256Truncated64))) {
       try cwt.verifiedContent(using: .authentication(key))
     }

@@ -93,6 +93,11 @@ public struct COSEMac0: Hashable, Sendable {
   }
 
   /// Checks the tag in constant time, throwing ``COSEError/verificationFailed`` when it does not match.
+  ///
+  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a
+  /// 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name
+  /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
+  /// 256/64, to accept it.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
@@ -186,6 +191,12 @@ public struct COSEMac: Hashable, Sendable {
     )
   }
 
+  /// Checks the tag in constant time, throwing ``COSEError/verificationFailed`` when it does not match.
+  ///
+  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a
+  /// 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name
+  /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
+  /// 256/64, to accept it.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
