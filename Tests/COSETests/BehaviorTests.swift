@@ -26,6 +26,15 @@ import Testing
     #expect(throws: COSEError.self) { try COSEHeaders(protected: [1: -7], unprotected: [1: "ES256"]) }
   }
 
+  @Test func ivAndPartialIVTogetherAreRefused() throws {
+    #expect(throws: COSEError.self) { try COSEHeaders(unprotected: [5: .bytes(Data(count: 12)), 6: .bytes(Data([1]))]) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protected: [5: .bytes(Data(count: 12)), 6: .bytes(Data([1]))]) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protected: [5: .bytes(Data(count: 12))], unprotected: [6: .bytes(Data([1]))]) }
+    #expect(throws: COSEError.self) { try COSEHeaders(protected: [6: .bytes(Data([1]))], unprotected: [5: .bytes(Data(count: 12))]) }
+    _ = try COSEHeaders(unprotected: [5: .bytes(Data(count: 12))])
+    _ = try COSEHeaders(unprotected: [6: .bytes(Data([1]))])
+  }
+
   @Test func labelsAreIntegersOrText() {
     #expect(throws: COSEError.self) { try COSEHeaders(unprotected: [.bytes(Data()): 1]) }
     #expect(throws: COSEError.self) { try COSEHeaders(protectedBytes: hex("A1410101"), unprotected: CBORMap()) }
@@ -199,7 +208,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
 @Suite struct MACTests {
   private let payload = Data("This is the content.".utf8)
-  private let key = SymmetricKey(data: Data(repeating: 3, count: 32))
+  private let key = SymmetricKey(data: Data(repeating: 3, count: 64))
 
   @Test(arguments: [COSEAlgorithm.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512])
   func mac0RoundTrip(algorithm: COSEAlgorithm) throws {
@@ -214,6 +223,17 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.invalidSignature) { try bad.verify(using: key) }
     let truncated = COSEMac0(headers: message.headers, payload: payload, authenticationTag: message.authenticationTag.dropLast())
     #expect(throws: COSEError.invalidSignature) { try truncated.verify(using: key) }
+  }
+
+  @Test(arguments: [(COSEAlgorithm.hmacSHA256Truncated64, 32), (.hmacSHA256, 32), (.hmacSHA384, 48), (.hmacSHA512, 64)])
+  func keysShorterThanTheHashOutputAreRefused(algorithm: COSEAlgorithm, minimum: Int) throws {
+    let short = SymmetricKey(data: Data(repeating: 3, count: minimum - 1))
+    let exact = SymmetricKey(data: Data(repeating: 3, count: minimum))
+    #expect(throws: COSEError.self) { try COSEMac0.authenticate(payload: payload, algorithm: algorithm, using: short) }
+    let message = try COSEMac0.authenticate(payload: payload, algorithm: algorithm, using: exact)
+    try message.verify(using: exact)
+    #expect(throws: COSEError.self) { try message.verify(using: short) }
+    #expect(throws: COSEError.self) { try short.isValidAuthenticationCode(message.authenticationTag, for: payload, algorithm: algorithm) }
   }
 
   @Test func macWithRecipients() throws {
