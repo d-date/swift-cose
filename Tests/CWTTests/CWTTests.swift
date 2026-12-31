@@ -74,6 +74,19 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: CWTError.self) { try CWTClaims(.map([3: [1]])) }
   }
 
+  @Test func anEmptyAudienceIsNoAudience() throws {
+    var claims = CWTClaims()
+    claims.audience = ["a"]
+    claims.audience = []
+    #expect(claims == CWTClaims())
+    #expect(claims.audience == nil)
+    let error = #expect(throws: CWTError.self) { try CWTClaims(decoding: hex("A10380")) }
+    guard case .invalidFormat? = error else {
+      Issue.record("an empty aud array should be invalidFormat, not \(String(describing: error))")
+      return
+    }
+  }
+
   @Test func numericDatesAreIntegersOrFiniteFloats() throws {
     #expect(try CWTClaims(.map([4: .float(1.5)])).expirationTime == .fractional(1.5))
     #expect(try CWTClaims(.map([4: .double(-1)])).expirationTime == .fractional(-1))

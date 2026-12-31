@@ -100,7 +100,8 @@ public struct CWTClaims: Hashable, Sendable {
   }
 
   /// The audience as a list, whether it was written as one string or an array.
-  /// Setting one audience writes a string, several write an array.
+  /// Setting one audience writes a string, several write an array, and an empty list
+  /// removes the claim as `nil` does: an empty `aud` array is refused when read.
   public var audience: [String]? {
     get {
       switch map[3] {
@@ -110,7 +111,8 @@ public struct CWTClaims: Hashable, Sendable {
       }
     }
     set {
-      replace(3, newValue.map { $0.count == 1 ? .text($0[0]) : .array($0.map { .text($0) }) })
+      guard let audience = newValue, !audience.isEmpty else { return replace(3, nil) }
+      replace(3, audience.count == 1 ? .text(audience[0]) : .array(audience.map { .text($0) }))
     }
   }
 
@@ -180,7 +182,7 @@ public struct CWTClaims: Hashable, Sendable {
     let valid =
       switch number {
       case 1, 2: value.textValue != nil
-      case 3: value.textValue != nil || (value.arrayValue?.allSatisfy { $0.textValue != nil } ?? false)
+      case 3: value.textValue != nil || (value.arrayValue.map { !$0.isEmpty && $0.allSatisfy { $0.textValue != nil } } ?? false)
       case 4, 5, 6: CWTNumericDate(cbor: value) != nil
       case 7: value.bytesValue != nil
       default: true
