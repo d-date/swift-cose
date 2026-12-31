@@ -25,7 +25,8 @@ private let vectors: [String: String] = {
 private func vector(_ name: String) -> Data { hex(vectors[name]!) }
 
 private let signingKey = try! COSEKey(decoding: vector("ecdsaP256Key"))
-private let macKey = try! COSEKey(decoding: vector("symmetric256Key")).symmetricKey()
+/// The RFC 8392 MAC examples use HMAC 256/64, which only a key bound to it accepts by default.
+private let macKey = try! COSEKey.symmetric(COSEKey(decoding: vector("symmetric256Key")).symmetricKey(), algorithm: .hmacSHA256Truncated64).authenticator()
 
 /// Inside the validity window of the RFC examples (nbf 1443944944, exp 1444064944).
 private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
@@ -278,7 +279,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     let claims = try cwt.validatedClaims(using: .authentication(macKey), at: validNow)
     #expect(claims.encoded == vector("claimsSet"))
     #expect(throws: CWTError.cose(.verificationFailed)) {
-      try cwt.verifiedContent(using: .authentication(SymmetricKey(data: Data(repeating: 1, count: 32))))
+      try cwt.verifiedContent(using: .authentication(SymmetricKey(data: Data(repeating: 1, count: 32))), options: .init(allowedAlgorithms: [.hmacSHA256Truncated64]))
     }
   }
 

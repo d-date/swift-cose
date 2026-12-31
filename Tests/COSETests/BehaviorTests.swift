@@ -233,6 +233,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
   @Test(arguments: [COSEAlgorithm.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512])
   func mac0RoundTrip(algorithm: COSEAlgorithm) throws {
+    let key = try COSEKey.symmetric(self.key, algorithm: algorithm).authenticator()
     let message = try COSEMac0.authenticate(payload: payload, algorithm: algorithm, using: key)
     let again = try COSEMac0(decoding: message.encoded())
     try again.verify(using: key)
@@ -252,8 +253,8 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let exact = SymmetricKey(data: Data(repeating: 3, count: minimum))
     #expect(throws: COSEError.self) { try COSEMac0.authenticate(payload: payload, algorithm: algorithm, using: short) }
     let message = try COSEMac0.authenticate(payload: payload, algorithm: algorithm, using: exact)
-    try message.verify(using: exact)
-    #expect(throws: COSEError.self) { try message.verify(using: short) }
+    try message.verify(using: exact, allowedAlgorithms: [algorithm])
+    #expect(throws: COSEError.self) { try message.verify(using: short, allowedAlgorithms: [algorithm]) }
     #expect(throws: COSEError.self) { try short.isValidAuthenticationCode(message.authenticationTag, for: payload, algorithm: algorithm) }
   }
 
@@ -564,7 +565,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
   @Test func macDowngradeIsRefused() throws {
     let short = try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256Truncated64, using: mac)
-    try short.verify(using: mac)
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try short.verify(using: mac) }
     #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) {
       try short.verify(using: mac, allowedAlgorithms: [.hmacSHA256])
     }
@@ -649,7 +650,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.self) { try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, using: verifyOnly.authenticator()) }
 
     let unrestricted = try COSEKey.symmetric(raw)
-    try short.verify(using: unrestricted.authenticator())
+    try short.verify(using: unrestricted.authenticator(), allowedAlgorithms: [.hmacSHA256Truncated64])
     #expect(throws: COSEError.self) { try COSEKey(key.publicKey).authenticator() }
   }
 }

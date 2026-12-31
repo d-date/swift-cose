@@ -24,6 +24,8 @@ public enum COSEError: Error, Hashable, Sendable {
   /// no signature.
   case invalidFormat(String)
   /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
+  /// With `allowedAlgorithms` `nil`, MAC verification leaves out HMAC 256/64 unless the
+  /// authenticator comes from a ``COSEKey`` whose `alg` is HMAC 256/64.
   ///
   /// Thrown by `verify`, `verifySignature(at:)` and `authenticate` before any signature
   /// or tag is computed (a ``COSEKey`` whose `alg` names another algorithm counts), by
