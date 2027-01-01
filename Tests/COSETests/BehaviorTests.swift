@@ -669,13 +669,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 @Suite struct KeyRestrictionTests {
   private let payload = Data([1, 2, 3])
   private let key = P256.Signing.PrivateKey()
+  private let p384 = P384.Signing.PrivateKey()
+  private let p521 = P521.Signing.PrivateKey()
   private let ed25519 = Curve25519.Signing.PrivateKey()
 
-  /// The public and the private `COSEKey` of the suite's key on `curve` (P-256 or Ed25519).
+  /// The public and the private `COSEKey` of the suite's key on `curve` (P-256, P-384, P-521 or Ed25519).
   private func keys(on curve: COSECurve, algorithm: COSEAlgorithm?) throws -> (public: COSEKey, private: COSEKey) {
-    try curve == .p256
-      ? (COSEKey(key.publicKey, algorithm: algorithm), COSEKey(key, algorithm: algorithm))
-      : (COSEKey(ed25519.publicKey, algorithm: algorithm), COSEKey(ed25519, algorithm: algorithm))
+    switch curve {
+    case .p256: (try COSEKey(key.publicKey, algorithm: algorithm), try COSEKey(key, algorithm: algorithm))
+    case .p384: (try COSEKey(p384.publicKey, algorithm: algorithm), try COSEKey(p384, algorithm: algorithm))
+    case .p521: (try COSEKey(p521.publicKey, algorithm: algorithm), try COSEKey(p521, algorithm: algorithm))
+    default: (try COSEKey(ed25519.publicKey, algorithm: algorithm), try COSEKey(ed25519, algorithm: algorithm))
+    }
   }
 
   @Test func aKeyAlgorithmLimitsTheVerifier() throws {
@@ -691,7 +696,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
   /// An EC2 or OKP `alg` that does not fit the key is refused when the verifier is made, with the
   /// signer's error, whether the key is public or private.
-  @Test(arguments: [(COSECurve.p256, COSEAlgorithm.es384), (.p256, .eddsa), (.p256, .hmacSHA256), (.ed25519, .es256)])
+  @Test(arguments: [(COSECurve.p256, COSEAlgorithm.es384), (.p256, .es512), (.p256, .eddsa), (.p256, .hmacSHA256), (.p384, .es256), (.p521, .esp384), (.ed25519, .es256), (.ed25519, .esp256)])
   func theVerifierRefusesAnAlgThatDoesNotFitTheKey(curve: COSECurve, algorithm: COSEAlgorithm) throws {
     let (publicKey, privateKey) = try keys(on: curve, algorithm: algorithm)
     let error = COSEError.invalidKey("alg \(algorithm) does not fit this key")
@@ -702,7 +707,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
 
   /// An `alg` that fits is held to its exact value, so none accepts both the curve's algorithm
   /// and the fully-specified one; a key without `alg` accepts both.
-  @Test(arguments: [(COSECurve.p256, [COSEAlgorithm.es256, .esp256]), (.ed25519, [.eddsa, .ed25519])])
+  @Test(arguments: [(COSECurve.p256, [COSEAlgorithm.es256, .esp256]), (.p384, [.es384, .esp384]), (.p521, [.es512, .esp512]), (.ed25519, [.eddsa, .ed25519])])
   func anAlgThatFitsTheKeyAcceptsOnlyItself(curve: COSECurve, algorithms: [COSEAlgorithm]) throws {
     let messages = try algorithms.map { try COSESign1.sign(payload: payload, using: keys(on: curve, algorithm: $0).private.signer()) }
     for (index, algorithm) in algorithms.enumerated() {
@@ -743,19 +748,21 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     )
     #expect(throws: COSEError.self) { try verifyOnly.signer() }
     _ = try verifyOnly.verifier()
-    // key_ops is checked before alg, so it names the error for a key whose alg does not fit either.
-    let eddsa = { (operations: [COSEKeyOperation]) in
+    // As in signer(), key_ops is checked first and the key is converted next, so alg names the error
+    // only for a key with neither defect.
+    let eddsa = { (operations: [COSEKeyOperation]?, xSize: Int) in
       try COSEKey.ec2(
         curve: .p256,
-        x: Data(key.publicKey.rawRepresentation.prefix(32)),
+        x: Data(key.publicKey.rawRepresentation.prefix(xSize)),
         y: .coordinate(Data(key.publicKey.rawRepresentation.suffix(32))),
         d: key.rawRepresentation,
         algorithm: .eddsa,
         keyOperations: operations
       )
     }
-    #expect(throws: COSEError.invalidKey("key_ops does not allow \(COSEKeyOperation.verify)")) { try eddsa([.sign]).verifier() }
-    #expect(throws: COSEError.invalidKey("key_ops does not allow \(COSEKeyOperation.sign)")) { try eddsa([.verify]).signer() }
+    #expect(throws: COSEError.invalidKey("key_ops does not allow \(COSEKeyOperation.verify)")) { try eddsa([.sign], 31).verifier() }
+    #expect(throws: COSEError.invalidKey("key_ops does not allow \(COSEKeyOperation.sign)")) { try eddsa([.verify], 32).signer() }
+    #expect(throws: COSEError.invalidKey("Not an EC2 key on \(COSECurve.p256) with a 32-byte x")) { try eddsa(nil, 31).verifier() }
     let ed = try COSEKey(Curve25519.Signing.PrivateKey(), algorithm: .eddsa)
     _ = try ed.signer()
   }
