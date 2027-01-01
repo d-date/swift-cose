@@ -64,7 +64,7 @@ import Testing
   }
 }
 
-/// What `SymmetricKey` and the ``COSEKey/recipientKey()`` of a symmetric key hand over (design §1.1, §7).
+/// What `SymmetricKey` and the ``COSEKey/recipientKey()`` of a symmetric key hand over.
 @Suite struct RecipientKeyTests {
   private let bytes = Data(repeating: 7, count: 32)
 
@@ -100,7 +100,7 @@ import Testing
   }
 
   /// RFC 9052 Table 5, with `derive bits` also for `derive key`, and `encrypt` and `decrypt` also
-  /// for `wrap key` and `unwrap key` (design §7).
+  /// for `wrap key` and `unwrap key`.
   @Test func recipientKeyHonoursKeyOps() throws {
     func key(_ operations: [COSEKeyOperation]) throws -> any COSERecipientKey {
       try COSEKey.symmetric(SymmetricKey(data: bytes), keyOperations: operations).recipientKey()
@@ -123,7 +123,7 @@ import Testing
   }
 }
 
-/// The sender's description of one recipient (design §1.6).
+/// The sender's description of one recipient.
 @Suite struct KeyDistributionTests {
   @Test func aDirectDistributionCarriesItsKeyAndKeyID() throws {
     let key = SymmetricKey(data: Data(repeating: 7, count: 16))
@@ -164,5 +164,426 @@ import Testing
         #expect(throws: COSEError.unsupportedAlgorithm(COSEAlgorithm(algorithm))) { try message.decrypt(using: key, requireProtectedAlgorithm: false, allowedAlgorithms: [.a256GCM, COSEAlgorithm(algorithm)]) }
       }
     }
+  }
+}
+
+/// A recipient key that counts its calls and hands over `secret` for every symmetric algorithm.
+private struct SpyKey: COSERecipientKey {
+  final class Calls: @unchecked Sendable {
+    var count = 0
+  }
+
+  let secret: SymmetricKey
+  let calls = Calls()
+
+  func symmetricSecret(for algorithm: COSEAlgorithm, operation: COSEKeyOperation) throws(COSEError) -> SymmetricKey {
+    calls.count += 1
+    return secret
+  }
+
+  func sharedSecret(with publicKey: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey {
+    calls.count += 1
+    throw .unsupportedAlgorithm(algorithm)
+  }
+}
+
+private func recipient(_ unprotected: CBORMap, protected: CBORMap = [:], ciphertext: Data? = Data(), recipients: [COSERecipient]? = nil) throws -> COSERecipient {
+  COSERecipient(headers: try COSEHeaders(protected: protected, unprotected: unprotected), ciphertext: ciphertext, recipients: recipients)
+}
+
+private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext: Data? = Data()) throws -> COSERecipient {
+  COSERecipient(headers: try COSEHeaders(protectedBytes: protectedBytes, unprotected: unprotected), ciphertext: ciphertext)
+}
+
+/// `decrypt(recipientAt:)` and `verify(recipientAt:)`: every check that public data decides, in
+/// their order, before the key is asked.
+@Suite struct RecipientReadingTests {
+  private let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+  private let salt: CBORMap = [-20: .bytes(Data([1]))]
+  private let ephemeral = try! COSEKey(P256.Signing.PrivateKey().publicKey).cborValue
+  private let direct = try! recipient([1: -6])
+  /// A key wrap recipient for the 32-byte key of A256GCM and of HMAC 256/256.
+  private let keyWrap = try! recipient([1: -3], ciphertext: Data(count: 40))
+  private static let ivError = COSEError.invalidFormat("The IV must be 12 bytes")
+  private static let payloadError = COSEError.invalidFormat("The payload is detached and none was given")
+
+  /// Both calls throw `error` without asking the key, on a COSE_Encrypt under A256GCM with an
+  /// 11-byte IV and a COSE_Mac under HMAC 256/256 with a detached payload. With `error` `nil`,
+  /// every recipient check passes and the calls stop at that IV and that payload.
+  private func expect(
+    _ error: COSEError?,
+    _ recipients: [COSERecipient],
+    at index: Int = 0,
+    senderKey: COSEKey? = nil,
+    kdfContext: COSEKDFContext = COSEKDFContext(),
+    allowed: Set<COSEAlgorithm>? = nil,
+    understood: Set<COSELabel> = [],
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws {
+    let spy = SpyKey(secret: key)
+    let encryptHeaders = try COSEHeaders(protected: [1: COSEAlgorithm.a256GCM.cborValue], unprotected: [5: .bytes(Data(count: 11))])
+    let encrypted = try COSEEncrypt(headers: encryptHeaders, ciphertext: Data(count: 36), recipients: recipients)
+    #expect(throws: error ?? Self.ivError, sourceLocation: sourceLocation) {
+      try encrypted.decrypt(
+        recipientAt: index,
+        using: spy,
+        senderKey: senderKey,
+        kdfContext: kdfContext,
+        allowedAlgorithms: allowed?.union([.a256GCM]),
+        understoodCriticalLabels: understood
+      )
+    }
+    let macHeaders = try COSEHeaders(protected: [1: COSEAlgorithm.hmacSHA256.cborValue])
+    let authenticated = try COSEMac(headers: macHeaders, payload: nil, authenticationTag: Data(count: 32), recipients: recipients)
+    #expect(throws: error ?? Self.payloadError, sourceLocation: sourceLocation) {
+      try authenticated.verify(
+        recipientAt: index,
+        using: spy,
+        senderKey: senderKey,
+        kdfContext: kdfContext,
+        allowedAlgorithms: allowed?.union([.hmacSHA256]),
+        understoodCriticalLabels: understood
+      )
+    }
+    #expect(spy.calls.count == 0, sourceLocation: sourceLocation)
+  }
+
+  /// Steps 1 to 3 look at the content headers only, so a broken recipient is not reached: an
+  /// AES-CCM or AES-MAC message is refused before any recipient is read (RFC 9053 erratum 8061).
+  @Test func theContentHeadersComeFirst() throws {
+    let spy = SpyKey(secret: key)
+    let broken = try recipient([1: -3], ciphertext: nil)
+    func encrypted(_ protected: CBORMap, _ unprotected: CBORMap = [5: .bytes(Data(count: 12))]) throws -> COSEEncrypt {
+      try COSEEncrypt(headers: COSEHeaders(protected: protected, unprotected: unprotected), ciphertext: Data(count: 36), recipients: [broken])
+    }
+    func authenticated(_ protected: CBORMap, _ unprotected: CBORMap = [:]) throws -> COSEMac {
+      try COSEMac(headers: COSEHeaders(protected: protected, unprotected: unprotected), payload: Data(), authenticationTag: Data(count: 32), recipients: [broken])
+    }
+    #expect(throws: COSEError.criticalHeaderNotUnderstood(99)) { try encrypted([1: 3, 2: [99], 99: 0]).decrypt(recipientAt: 5, using: spy) }
+    #expect(throws: COSEError.criticalHeaderNotUnderstood(99)) { try authenticated([1: 5, 2: [99], 99: 0]).verify(recipientAt: 5, using: spy) }
+    #expect(throws: COSEError.invalidFormat("Missing alg in the protected header")) { try encrypted([:], [1: 3, 5: .bytes(Data(count: 12))]).decrypt(recipientAt: 5, using: spy) }
+    #expect(throws: COSEError.invalidFormat("Missing alg in the protected header")) { try authenticated([:], [1: 5]).verify(recipientAt: 5, using: spy) }
+    #expect(throws: COSEError.unsupportedAlgorithm(10)) { try encrypted([1: 10]).decrypt(recipientAt: 5, using: spy, allowedAlgorithms: [10, .a128KW]) }
+    #expect(throws: COSEError.unsupportedAlgorithm(14)) { try authenticated([1: 14]).verify(recipientAt: 5, using: spy, allowedAlgorithms: [14, .a128KW]) }
+    #expect(throws: COSEError.unsupportedAlgorithm(.a256GCM)) { try encrypted([1: 3]).decrypt(recipientAt: 5, using: spy, allowedAlgorithms: [.a128GCM]) }
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256)) { try authenticated([1: 5]).verify(recipientAt: 5, using: spy, allowedAlgorithms: [.hmacSHA512]) }
+    // HMAC 256/64 comes through a recipient only when named.
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try authenticated([1: 4]).verify(recipientAt: 5, using: spy) }
+    #expect(throws: COSEError.invalidFormat("There is no recipient at index 5")) { try authenticated([1: 4]).verify(recipientAt: 5, using: spy, allowedAlgorithms: [.hmacSHA256Truncated64]) }
+    #expect(spy.calls.count == 0)
+  }
+
+  @Test func theIndexMustNameARecipient() throws {
+    try expect(nil, [keyWrap])
+    try expect(.invalidFormat("There is no recipient at index 1"), [keyWrap], at: 1)
+    try expect(.invalidFormat("There is no recipient at index -1"), [keyWrap], at: -1)
+  }
+
+  /// RFC 9052 §3.1 for the recipient's own `crit`: the labels its algorithm reads count as
+  /// understood, and so do `understoodCriticalLabels`.
+  @Test func theRecipientCritIsChecked() throws {
+    try expect(.criticalHeaderNotUnderstood(99), [recipient(salt, protected: [1: -10, 2: [99], 99: 0])])
+    try expect(nil, [recipient(salt, protected: [1: -10, 2: [99], 99: 0])], understood: [99])
+    try expect(nil, [recipient([:], protected: [1: -10, 2: [-20], -20: .bytes(Data([1]))])])
+    try expect(.criticalHeaderNotUnderstood(-1), [recipient(salt, protected: [1: -10, 2: [-1], -1: 0])])
+    try expect(.criticalHeaderNotUnderstood(99), [recipient([:], protected: [1: -6, 2: [99], 99: 0])])
+  }
+
+  /// Direct is then the only mode (RFC 9052 §8.5.1), and a direct recipient has an empty
+  /// protected header, `h''` and not `h'A0'` (RFC 9053 §6.1.1), an empty ciphertext and no
+  /// recipients of its own.
+  @Test func aDirectRecipientIsTheOnlyModeAndBare() throws {
+    let shape = COSEError.invalidFormat("A direct recipient has an empty protected header, an empty ciphertext and no recipients")
+    try expect(nil, [direct])
+    try expect(nil, [direct, recipient([1: -6, 4: .bytes(Data([1]))])], at: 1)
+    try expect(.invalidFormat("Every recipient is direct when one is"), [direct, keyWrap])
+    try expect(.invalidFormat("Every recipient is direct when one is"), [direct, recipient([4: .bytes(Data([1]))])])
+    try expect(shape, [recipient([:], protected: [1: -6])])
+    try expect(shape, [recipient([1: -6], protectedBytes: hex("A0"))])
+    try expect(shape, [recipient([1: -6], ciphertext: Data([0]))])
+    try expect(shape, [recipient([1: -6], ciphertext: nil)])
+    try expect(shape, [recipient([1: -6], recipients: [direct])])
+  }
+
+  /// RFC 9052 §8.5.2 and RFC 9053 §6.2.1: an empty protected header, `h''` only, and the
+  /// content or MAC key wrapped, 8 bytes longer. Its own recipients are ignored, and so is the
+  /// mode of the others.
+  @Test func aKeyWrapRecipientHasAnEmptyProtectedHeaderAndAWrappedKey() throws {
+    let protected = COSEError.invalidFormat("A key wrap recipient has an empty protected header")
+    let wrapped = COSEError.invalidFormat("A recipient of A128KW wraps a key of 32 bytes in 40")
+    try expect(nil, [keyWrap])
+    try expect(nil, [recipient([1: -5, 4: .bytes(Data([1]))], ciphertext: Data(count: 40), recipients: [direct])])
+    try expect(nil, [keyWrap, direct, recipient([1: "nonsense", -20: "salt"])])
+    try expect(protected, [recipient([:], protected: [1: -3], ciphertext: Data(count: 40))])
+    try expect(protected, [recipient([1: -3], protectedBytes: hex("A0"), ciphertext: Data(count: 40))])
+    for ciphertext in [nil, Data(), Data(count: 32), Data(count: 39), Data(count: 41), Data(count: 48)] {
+      try expect(wrapped, [recipient([1: -3], ciphertext: ciphertext)])
+    }
+  }
+
+  /// direct+HKDF and direct ECDH give the key directly: an empty ciphertext, no recipients of
+  /// their own (RFC 9052 §8.5.1 for -10 and -11, and for -25 to -28 since no layer would take
+  /// their key), and no other recipient (RFC 9052 §8.5.1, §8.5.4).
+  @Test func aDirectKeyAgreementOrKDFRecipientIsAlone() throws {
+    let allowed: Set<COSEAlgorithm> = [.directHKDFSHA256, .ecdhESHKDF256, .ecdhSSHKDF512, .a128KW]
+    try expect(nil, [recipient(salt, protected: [1: -10])])
+    try expect(nil, [recipient([1: -10, -20: .bytes(Data([1]))])])
+    let alone = COSEError.invalidFormat("A recipient of direct+HKDF-SHA-256 is the only recipient")
+    try expect(alone, [recipient(salt, protected: [1: -10]), recipient(salt, protected: [1: -10])])
+    try expect(alone, [recipient(salt, protected: [1: -10]), keyWrap], allowed: allowed)
+    try expect(.invalidFormat("A recipient of ECDH-ES + HKDF-256 is the only recipient"), [recipient([-1: ephemeral], protected: [1: -25]), keyWrap], allowed: allowed)
+    for (algorithm, unprotected) in [(COSEAlgorithm.directHKDFSHA256, salt), (.ecdhESHKDF256, [-1: ephemeral]), (.ecdhSSHKDF512, salt)] {
+      let shape = COSEError.invalidFormat("A recipient of \(algorithm) has an empty ciphertext and no recipients")
+      let protected: CBORMap = [1: algorithm.cborValue]
+      try expect(shape, [recipient(unprotected, protected: protected, ciphertext: Data([0]))], allowed: allowed)
+      try expect(shape, [recipient(unprotected, protected: protected, ciphertext: nil)], allowed: allowed)
+      try expect(shape, [recipient(unprotected, protected: protected, recipients: [keyWrap])], allowed: allowed)
+    }
+  }
+
+  /// RFC 9053 Tables 9 and 10: the salt and the PartyU and PartyV fields are byte strings, a
+  /// nonce may also be an integer, and the ephemeral key is a COSE_Key. A field that both the
+  /// header and `kdfContext` give must be equal.
+  @Test func theKDFHeadersHaveTheirTypes() throws {
+    let protected: CBORMap = [1: -10]
+    try expect(.invalidFormat("Header -20 must be a byte string"), [recipient([-20: "salt"], protected: protected)])
+    try expect(.invalidFormat("Header -21 must be a byte string"), [recipient([-20: .bytes(Data([1])), -21: 1], protected: protected)])
+    try expect(.invalidFormat("Header -26 must be a byte string"), [recipient(salt, protected: [1: -10, -26: 1])])
+    try expect(.invalidFormat("Header -22 must be a byte string or an integer"), [recipient([-22: "nonce"], protected: protected)])
+    try expect(.invalidFormat("Header -25 must be a byte string or an integer"), [recipient([-20: .bytes(Data([1])), -25: []], protected: protected)])
+    try expect(nil, [recipient([-20: .bytes(Data([1])), -25: -1, -21: .bytes(Data([1]))], protected: protected)])
+    let nonceMap = COSEKDFContext(partyUNonce: [:])
+    try expect(.invalidFormat("kdfContext.partyUNonce must be a byte string or an integer"), [recipient(salt, protected: protected)], kdfContext: nonceMap)
+    let identity = COSEKDFContext(partyUIdentity: Data([2]))
+    try expect(.invalidFormat("Header -21 does not match kdfContext"), [recipient([-20: .bytes(Data([1])), -21: .bytes(Data([1]))], protected: protected)], kdfContext: identity)
+    try expect(nil, [recipient([-20: .bytes(Data([1])), -21: .bytes(Data([2]))], protected: protected)], kdfContext: identity)
+    let nonce = COSEKDFContext(partyVNonce: 0)
+    try expect(.invalidFormat("Header -25 does not match kdfContext"), [recipient([-20: .bytes(Data([1])), -25: 1], protected: protected)], kdfContext: nonce)
+    try expect(nil, [recipient([-20: .bytes(Data([1])), -25: 0], protected: protected)], kdfContext: nonce)
+
+    let allowed: Set<COSEAlgorithm> = [.ecdhESA128KW]
+    let agreement: CBORMap = [1: -29]
+    try expect(.invalidFormat("ECDH-ES + A128KW needs an ephemeral key"), [recipient([:], protected: agreement, ciphertext: Data(count: 40))], allowed: allowed)
+    try expect(.invalidFormat("A COSE_Key is a map"), [recipient([-1: .bytes(Data([1]))], protected: agreement, ciphertext: Data(count: 40))], allowed: allowed)
+    try expect(
+      .invalidFormat("A COSE_Key needs a kty that is an integer or a text string"),
+      [recipient([-1: [-1: 1]], protected: agreement, ciphertext: Data(count: 40))],
+      allowed: allowed
+    )
+  }
+
+  /// RFC 9053 §6.1.2 and §6.3.1: direct+HKDF and ECDH-SS + HKDF need a salt or a PartyU nonce, and
+  /// an empty one counts as none. ECDH-SS + key wrap does not.
+  @Test func aSaltOrANonceMakesTheKeyUnique() throws {
+    for algorithm: COSEAlgorithm in [.directHKDFSHA256, .directHKDFSHA512, .ecdhSSHKDF256, .ecdhSSHKDF512] {
+      let missing = COSEError.invalidFormat("\(algorithm) needs a salt or a PartyU nonce")
+      // ECDH-SS then stops at the missing sender key, the first check after the headers.
+      let passed: COSEError? = algorithm.recipientFamily == .keyDerivation ? nil : .invalidKey("\(algorithm) needs the sender's static key as senderKey")
+      let allowed: Set<COSEAlgorithm> = [algorithm]
+      let protected: CBORMap = [1: algorithm.cborValue]
+      try expect(missing, [recipient([:], protected: protected)], allowed: allowed)
+      try expect(missing, [recipient([-20: .bytes(Data())], protected: protected)], allowed: allowed)
+      try expect(missing, [recipient([-22: .bytes(Data())], protected: protected)], allowed: allowed)
+      try expect(missing, [recipient([-25: 0], protected: protected)], allowed: allowed)
+      try expect(missing, [recipient([:], protected: protected)], kdfContext: COSEKDFContext(partyUNonce: .bytes(Data())), allowed: allowed)
+      try expect(passed, [recipient([-20: .bytes(Data([0]))], protected: protected)], allowed: allowed)
+      try expect(passed, [recipient([-22: 0], protected: protected)], allowed: allowed)
+      try expect(passed, [recipient([-22: .bytes(Data([0]))], protected: protected)], allowed: allowed)
+      try expect(passed, [recipient([:], protected: protected)], kdfContext: COSEKDFContext(partyUNonce: -1), allowed: allowed)
+    }
+    try expect(.invalidKey("ECDH-SS + A128KW needs the sender's static key as senderKey"), [recipient([:], protected: [1: -32], ciphertext: Data(count: 40))])
+  }
+
+  /// Recipient algorithms are direct and the 15 of RFC 9053 §6, in `allowedAlgorithms` when it is
+  /// given, ECDH-SS when `senderKey` is given, and in a COSE_Mac not ECDH-ES unless named. `alg`
+  /// may sit in either bucket whatever `requireProtectedAlgorithm` says.
+  @Test func theRecipientAlgorithmIsChecked() throws {
+    try expect(.invalidFormat("Missing alg"), [recipient([4: .bytes(Data([1]))])])
+    for algorithm: COSEAlgorithm in [.a128GCM, .hmacSHA256, -12, -13, -7, "direct", -65536] {
+      try expect(.unsupportedAlgorithm(algorithm), [recipient([1: algorithm.cborValue], ciphertext: Data(count: 40))])
+    }
+    try expect(.unsupportedAlgorithm(.a128KW), [keyWrap], allowed: [.a256KW])
+    try expect(nil, [keyWrap], allowed: [.a128KW])
+    try expect(.unsupportedAlgorithm(.direct), [direct], allowed: [])
+    let sender = try COSEKey(P256.Signing.PrivateKey().publicKey)
+    try expect(.unsupportedAlgorithm(.a128KW), [keyWrap], senderKey: sender)
+    try expect(.unsupportedAlgorithm(.directHKDFSHA256), [recipient(salt, protected: [1: -10])], senderKey: sender)
+    try expect(.unsupportedAlgorithm(.ecdhESA128KW), [recipient([:], protected: [1: -29], ciphertext: Data(count: 40))], senderKey: sender, allowed: [.ecdhESA128KW])
+    try expect(.invalidFormat("ECDH-SS + HKDF-256 needs a salt or a PartyU nonce"), [recipient([:], protected: [1: -27])], senderKey: sender)
+
+    // In a COSE_Mac, ECDH-ES is refused before its headers are read unless it is named.
+    let spy = SpyKey(secret: key)
+    let es = try recipient([:], protected: [1: -25])
+    let authenticated = try COSEMac(headers: COSEHeaders(protected: [1: 5]), payload: nil, authenticationTag: Data(count: 32), recipients: [es])
+    #expect(throws: COSEError.unsupportedAlgorithm(.ecdhESHKDF256)) { try authenticated.verify(recipientAt: 0, using: spy) }
+    #expect(throws: COSEError.invalidFormat("ECDH-ES + HKDF-256 needs an ephemeral key")) {
+      try authenticated.verify(recipientAt: 0, using: spy, allowedAlgorithms: [.hmacSHA256, .ecdhESHKDF256])
+    }
+    let encrypted = try COSEEncrypt(headers: COSEHeaders(protected: [1: 3], unprotected: [5: .bytes(Data(count: 12))]), ciphertext: Data(count: 36), recipients: [es])
+    #expect(throws: COSEError.invalidFormat("ECDH-ES + HKDF-256 needs an ephemeral key")) { try encrypted.decrypt(recipientAt: 0, using: spy) }
+    #expect(spy.calls.count == 0)
+  }
+
+  /// The recipient is judged before the nonce, as in 1.1, so a well-formed key wrap
+  /// recipient on a message with an 11-byte IV stops at the IV without asking the key, while
+  /// `decrypt(using:)` still stops at the recipient.
+  @Test func theRecipientStageKeepsItsPlaceBeforeTheNonce() throws {
+    try expect(nil, [keyWrap])
+    let headers = try COSEHeaders(protected: [1: 3], unprotected: [5: .bytes(Data(count: 11))])
+    let message = try COSEEncrypt(headers: headers, ciphertext: Data(count: 36), recipients: [keyWrap])
+    #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) { try message.decrypt(using: key) }
+  }
+
+  /// Until key derivation, key wrap and key agreement are filled in, a recipient of theirs that
+  /// passes every public check gets no further than ``COSEError/unsupportedAlgorithm(_:)``.
+  @Test func theFamiliesStillToComeStopAtUnsupportedAlgorithm() throws {
+    let sealed = try COSEEncrypt.encrypt(plaintext: Data("x".utf8), algorithm: .a256GCM, using: key)
+    let cases: [(COSEAlgorithm, COSERecipient, COSEKey?)] = [
+      (.directHKDFSHA256, try recipient(salt, protected: [1: -10]), nil),
+      (.a256KW, try recipient([1: -5], ciphertext: Data(count: 40)), nil),
+      (.ecdhESA256KW, try recipient([-1: ephemeral], protected: [1: -31], ciphertext: Data(count: 40)), nil),
+      (.ecdhSSHKDF256, try recipient(salt, protected: [1: -27]), try COSEKey(P256.Signing.PrivateKey().publicKey)),
+    ]
+    for (algorithm, recipient, senderKey) in cases {
+      let message = try COSEEncrypt(headers: sealed.headers, ciphertext: sealed.ciphertext, recipients: [recipient])
+      #expect(throws: COSEError.unsupportedAlgorithm(algorithm)) { try message.decrypt(recipientAt: 0, using: key, senderKey: senderKey) }
+    }
+  }
+}
+
+/// The direct family through the public API.
+@Suite struct DirectRecipientTests {
+  private let plaintext = Data("This is the content.".utf8)
+  private let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+  private let direct = [try! recipient([1: -6])]
+
+  @Test func aDirectRecipientGivesTheSharedKey() throws {
+    let spy = SpyKey(secret: key)
+    let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, keyID: Data([1]), using: key)
+    #expect(try encrypted.decrypt(recipientAt: 0, using: spy) == plaintext)
+    #expect(spy.calls.count == 1)
+    let longKey = SymmetricKey(data: Data(repeating: 7, count: 48))
+    let authenticated = try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA384, recipients: direct, using: longKey)
+    try authenticated.verify(recipientAt: 0, using: longKey)
+    let detached = try COSEMac(headers: authenticated.headers, payload: nil, authenticationTag: authenticated.authenticationTag, recipients: direct)
+    try detached.verify(recipientAt: 0, using: longKey, detachedPayload: plaintext)
+  }
+
+  /// `allowedAlgorithms` binds the recipient `alg` too, direct included.
+  @Test func allowedAlgorithmsMustNameDirect() throws {
+    let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    #expect(try encrypted.decrypt(using: key, allowedAlgorithms: [.a256GCM]) == plaintext)
+    #expect(throws: COSEError.unsupportedAlgorithm(.direct)) { try encrypted.decrypt(recipientAt: 0, using: key, allowedAlgorithms: [.a256GCM]) }
+    #expect(try encrypted.decrypt(recipientAt: 0, using: key, allowedAlgorithms: [.a256GCM, .direct]) == plaintext)
+    let authenticated = try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA256, recipients: direct, using: key)
+    #expect(throws: COSEError.unsupportedAlgorithm(.direct)) { try authenticated.verify(recipientAt: 0, using: key, allowedAlgorithms: [.hmacSHA256]) }
+    try authenticated.verify(recipientAt: 0, using: key, allowedAlgorithms: [.hmacSHA256, .direct])
+  }
+
+  /// What the key and the content algorithm check still applies, and every failed tag is one
+  /// error: ``COSEError/decryptionFailed`` or ``COSEError/verificationFailed``.
+  @Test func theKeyIsCheckedAsForDecryptUsing() throws {
+    let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    #expect(throws: COSEError.invalidKey("A256GCM needs a key of 32 bytes")) { try encrypted.decrypt(recipientAt: 0, using: SymmetricKey(data: Data(count: 16))) }
+    #expect(throws: COSEError.decryptionFailed) { try encrypted.decrypt(recipientAt: 0, using: SymmetricKey(data: Data(count: 32))) }
+    let bound = try COSEKey.symmetric(key, algorithm: .chaCha20Poly1305).recipientKey()
+    #expect(throws: COSEError.unsupportedAlgorithm(.a256GCM)) { try encrypted.decrypt(recipientAt: 0, using: bound) }
+    let encryptOnly = try COSEKey.symmetric(key, keyOperations: [.encrypt]).recipientKey()
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 4")) { try encrypted.decrypt(recipientAt: 0, using: encryptOnly) }
+    #expect(try encrypted.decrypt(recipientAt: 0, using: COSEKey.symmetric(key, algorithm: .a256GCM, keyOperations: [.decrypt]).recipientKey()) == plaintext)
+
+    let authenticated = try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA256, recipients: direct, using: key)
+    #expect(throws: COSEError.invalidKey("HMAC 256/256 needs a key of at least 32 bytes")) { try authenticated.verify(recipientAt: 0, using: SymmetricKey(data: Data(count: 16))) }
+    #expect(throws: COSEError.verificationFailed) { try authenticated.verify(recipientAt: 0, using: SymmetricKey(data: Data(count: 32))) }
+    let createOnly = try COSEKey.symmetric(key, keyOperations: [.macCreate]).recipientKey()
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 10")) { try authenticated.verify(recipientAt: 0, using: createOnly) }
+  }
+
+  /// A key recovered from a recipient has no Base IV.
+  @Test func aPartialIVNeedsTheKeyOfDecryptUsing() throws {
+    let withBase = try COSEKey.symmetric(key, baseIV: Data(count: 12))
+    let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, nonce: .partialIV(Data([1])), using: withBase.contentKey())
+    #expect(try encrypted.decrypt(using: withBase.contentKey()) == plaintext)
+    let spy = SpyKey(secret: key)
+    let error = COSEError.invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")
+    #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: spy) }
+    #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: withBase.recipientKey()) }
+    #expect(spy.calls.count == 0)
+  }
+
+  /// HMAC 256/64 only when `allowedAlgorithms` names it, even for a key whose `alg` is HMAC
+  /// 256/64, which `verify(using:)` accepts.
+  @Test func theTruncatedTagNeedsToBeNamed() throws {
+    let authenticated = try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA256Truncated64, recipients: direct, using: key)
+    let bound = try COSEKey.symmetric(key, algorithm: .hmacSHA256Truncated64)
+    try authenticated.verify(using: bound.authenticator())
+    #expect(throws: COSEError.unsupportedAlgorithm(.hmacSHA256Truncated64)) { try authenticated.verify(recipientAt: 0, using: bound.recipientKey()) }
+    try authenticated.verify(recipientAt: 0, using: bound.recipientKey(), allowedAlgorithms: [.hmacSHA256Truncated64, .direct])
+  }
+
+  /// Every cose-wg vector with a direct recipient gives through `decrypt(recipientAt: 0)` and
+  /// `verify(recipientAt: 0)` what it gives through `decrypt(using:)` and `verify(using:)`, once
+  /// `allowedAlgorithms` names direct, except that a Partial IV needs the Base IV that only the
+  /// latter takes.
+  @Test func theDirectVectorsGiveWhatTheyGaveBefore() throws {
+    var encrypted = 0
+    for folder in ["enveloped-tests", "aes-gcm-examples", "chacha-poly-examples"] {
+      for vector in try Vector.all(in: folder) {
+        guard let body = vector.input["enveloped"] as? JSON else { continue }
+        let raw = try coseKey(fromJWK: (body["recipients"] as! [JSON])[0]["key"] as! JSON).symmetricKey()
+        let aad = externalAAD(body)
+        let expected = Data((vector.input["plaintext"] as! String).utf8)
+        let fails = vector.isFailure || vector.json["fail"] as? Bool == true
+        let partialIV = ((body["unprotected"] as? JSON)?["partialIV_hex"] as? String).map(hex)
+        let baseIV = ((body["unsent"] as? JSON)?["IV_hex"] as? String).map(hex).map { iv in
+          Data(zip(iv, Data(count: iv.count - (partialIV?.count ?? 0)) + (partialIV ?? Data())).map { $0 ^ $1 })
+        }
+        let contentKey = try COSEKey.symmetric(raw, baseIV: baseIV).contentKey()
+        let bytes = vector.output
+        let before = Result { () throws(COSEError) -> Data in try COSEEncrypt(decoding: bytes).decrypt(using: contentKey, externalAAD: aad, requireProtectedAlgorithm: false) }
+        let now = Result { () throws(COSEError) -> Data in
+          try COSEEncrypt(decoding: bytes).decrypt(recipientAt: 0, using: raw, externalAAD: aad, requireProtectedAlgorithm: false)
+        }
+        if partialIV != nil {
+          #expect(before == .success(expected), "\(vector.name)")
+          #expect(now == .failure(.invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")), "\(vector.name)")
+        } else {
+          #expect(now == before, "\(vector.name)")
+          #expect(now == .success(expected) || fails, "\(vector.name)")
+          #expect((try? now.get()) == nil || !fails, "\(vector.name)")
+        }
+        if case .success = now {
+          let message = try COSEEncrypt(decoding: bytes)
+          let algorithm = try message.headers.algorithm(requireProtected: false)
+          #expect(throws: COSEError.unsupportedAlgorithm(.direct)) {
+            try message.decrypt(recipientAt: 0, using: raw, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: [algorithm])
+          }
+          #expect(try message.decrypt(recipientAt: 0, using: raw, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: [algorithm, .direct]) == expected)
+        }
+        encrypted += 1
+      }
+    }
+    var authenticated = 0
+    let hmacs: Set<COSEAlgorithm> = [.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512]
+    for folder in ["mac-tests", "hmac-examples"] {
+      for vector in try Vector.all(in: folder) {
+        guard let body = vector.input["mac"] as? JSON else { continue }
+        let raw = try coseKey(fromJWK: (body["recipients"] as! [JSON])[0]["key"] as! JSON).symmetricKey()
+        let aad = externalAAD(body)
+        let bytes = vector.output
+        let before = Result { () throws(COSEError) -> Bool in
+          try COSEMac(decoding: bytes).verify(using: raw, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: hmacs)
+          return true
+        }
+        let now = Result { () throws(COSEError) -> Bool in
+          try COSEMac(decoding: bytes).verify(recipientAt: 0, using: raw, externalAAD: aad, requireProtectedAlgorithm: false, allowedAlgorithms: hmacs.union([.direct]))
+          return true
+        }
+        #expect(now == before, "\(vector.name)")
+        #expect((now == .success(true)) != vector.isFailure, "\(vector.name)")
+        authenticated += 1
+      }
+    }
+    #expect(encrypted == 16 && authenticated == 15)
   }
 }

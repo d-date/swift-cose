@@ -11,6 +11,24 @@ import Crypto
 ///
 /// Not implemented yet: every entry point throws, and no key agreement is computed.
 enum RecipientKeyAgreement {
+  /// `peer`, the ephemeral key of ECDH-ES or the trusted static key of ECDH-SS, checked for
+  /// `algorithm` (RFC 9053 §6.3.1): no `d`, no `key_ops`, and an `alg` that is absent or
+  /// `algorithm`; on P-256, P-384, P-521 and X25519 also a point on the curve with coordinates as
+  /// long as the field. It comes back with a sign-bit `y` expanded.
+  ///
+  /// Throws ``COSEError/invalidKey(_:)`` for `d`, `key_ops` or a point the curve refuses, and
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for another `alg`.
+  static func validatedPeer(_ peer: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> COSEKey {
+    throw .unsupportedAlgorithm(algorithm)
+  }
+
+  /// The shared secret Z of `key` and the checked `peer` for `algorithm` (RFC 9053 §6.3.1). Throws
+  /// what `key` throws, and ``COSEError/invalidKey(_:)`` for a Z that is all zeros or, on P-256,
+  /// P-384, P-521 and X25519, of another length than the field.
+  static func sharedSecret(of key: some COSERecipientKey, with peer: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey {
+    throw .unsupportedAlgorithm(algorithm)
+  }
+
   /// The recipient key of an EC2 key on P-256, P-384 or P-521 or an OKP key on X25519, bound by
   /// its `alg` and `key_ops`, as ``COSEKey/recipientKey()`` documents.
   static func recipientKey(for key: COSEKey) throws(COSEError) -> any COSERecipientKey {

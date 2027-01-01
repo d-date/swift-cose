@@ -266,6 +266,52 @@ public struct COSEMac: Hashable, Sendable {
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
+  /// Checks the tag under the MAC key that `key` recovers from `recipients[index]` (RFC 9052 §6.3,
+  /// §8.5; RFC 9053 §5, §6), throwing ``COSEError/verificationFailed`` when it does not match.
+  ///
+  /// The MAC `alg` is one of the four HMACs. With `allowedAlgorithms` `nil`, HMAC 256/64 is
+  /// refused, whatever the key, and so is an ECDH-ES recipient (-25, -26, -29 to -31), since
+  /// anyone who has the recipient's public key can make the MAC key it derives: name them to
+  /// accept them. Everything else works as in
+  /// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``,
+  /// with a MAC `alg` in place of the content `alg` and the detached payload in place of the IV
+  /// and the detached ciphertext. The one error that depends on a secret is
+  /// ``COSEError/verificationFailed``, for a key that does not unwrap and for a tag that does not
+  /// match.
+  public func verify(
+    recipientAt index: Int,
+    using key: some COSERecipientKey,
+    senderKey: COSEKey? = nil,
+    kdfContext: COSEKDFContext = COSEKDFContext(),
+    externalAAD: Data = Data(),
+    detachedPayload: Data? = nil,
+    requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
+    understoodCriticalLabels: Set<COSELabel> = []
+  ) throws(COSEError) {
+    try headers.requireUnderstood(understoodCriticalLabels)
+    let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
+    // A key's own alg does not admit HMAC 256/64 here, as it does for verify(using:): the key
+    // is recovered from the message.
+    guard let keyLength = algorithm.macKeyLength, allowedAlgorithms != nil || algorithm != .hmacSHA256Truncated64 else {
+      throw .unsupportedAlgorithm(algorithm)
+    }
+    let reading = try RecipientReading(
+      recipients,
+      at: index,
+      layerAlgorithm: algorithm,
+      keyLength: keyLength,
+      inMAC: true,
+      senderKey: senderKey,
+      kdfContext: kdfContext,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
+    )
+    let message = try toBeMACed(externalAAD: externalAAD, detachedPayload: detachedPayload)
+    let macKey = try reading.recoveredKey(using: key, operation: .macVerify, failure: .verificationFailed)
+    guard try macKey.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
+  }
+
   /// Computes the tag of `payload` under `algorithm` with a key the caller already shares with the
   /// recipients, as with direct keys; `recipients` are written as given. `detach` and `alg` work as
   /// in ``COSEMac0/authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``.

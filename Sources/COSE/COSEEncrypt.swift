@@ -252,6 +252,109 @@ public struct COSEEncrypt: Hashable, Sendable {
     }
   }
 
+  /// The plaintext, once the content key that `key` recovers from `recipients[index]` has verified
+  /// the tag (RFC 9052 §5.3, §8.5; RFC 9053 §5, §6).
+  ///
+  /// Recipient algorithms: direct, direct+HKDF-SHA-256/512, A128KW/A192KW/A256KW, ECDH-ES/SS +
+  /// HKDF-256/512 and ECDH-ES/SS + A128KW/A192KW/A256KW on P-256, P-384, P-521 and X25519. The
+  /// content `alg` must be one of the AEAD algorithms of
+  /// ``decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``,
+  /// whatever the recipient (RFC 9053 erratum 8061), and it is checked before any recipient is
+  /// read.
+  ///
+  /// Only `recipients[index]` is read, whatever the others hold, except that direct is then the
+  /// only mode on the message, and a direct+HKDF or direct ECDH recipient the only recipient
+  /// (RFC 9052 §8.5.1, §8.5.4). The own recipients of a key wrap or ECDH + key wrap recipient are
+  /// ignored (RFC 9052 §8.5.2), and those of any other are refused. `kid` is a hint and is not
+  /// matched: choose the index yourself, for example
+  ///
+  ///     for index in message.recipients.indices where message.recipients[index].headers.keyID == myKeyID {
+  ///       if let plaintext = try? message.decrypt(recipientAt: index, using: myKey) { return plaintext }
+  ///     }
+  ///
+  /// That loop is safe because every failure that depends on a secret is
+  /// ``COSEError/decryptionFailed``, and every other error depends on public input only. Do not
+  /// tell anyone which index succeeded. A key recovered from a recipient has no Base IV, so a
+  /// `Partial IV` needs the key of `decrypt(using:)` instead.
+  ///
+  /// Throws, in this order: ``COSEError/criticalHeaderNotUnderstood(_:)`` for the content `crit`,
+  /// where `IV` and `Partial IV` count as understood; ``COSEError/invalidFormat(_:)`` for a
+  /// missing or unprotected content `alg`; ``COSEError/unsupportedAlgorithm(_:)`` for a content
+  /// `alg` outside `allowedAlgorithms` or not one of the four; ``COSEError/invalidFormat(_:)`` for
+  /// no recipient at `index`; ``COSEError/criticalHeaderNotUnderstood(_:)`` for the recipient's
+  /// `crit`; ``COSEError/invalidFormat(_:)`` for a recipient without `alg`;
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for a recipient `alg` that is none of the above, is
+  /// outside `allowedAlgorithms`, or is not ECDH-SS when `senderKey` is given;
+  /// ``COSEError/invalidFormat(_:)`` for a recipient whose protected header, ciphertext or own
+  /// recipients its algorithm refuses, a salt, PartyU or PartyV header of the wrong type or that
+  /// differs from `kdfContext`, no salt and no PartyU nonce for direct+HKDF or ECDH-SS + HKDF
+  /// (RFC 9053 §6.1.2, §6.3.1; an empty one counts as none), or an ECDH-ES recipient without a
+  /// COSE_Key as its `ephemeral key`; ``COSEError/invalidKey(_:)`` for ECDH-SS without
+  /// `senderKey`, or a peer key with `d` or `key_ops`; ``COSEError/unsupportedAlgorithm(_:)`` for
+  /// a peer `alg` other than the recipient's; ``COSEError/invalidKey(_:)`` for a peer point its
+  /// curve refuses; the errors of the IV and the detached ciphertext that `decrypt(using:)` throws,
+  /// with ``COSEError/invalidKey(_:)`` for any `Partial IV`; what the key throws;
+  /// ``COSEError/invalidKey(_:)`` for a key-encryption key of the wrong length or a shared secret
+  /// that is all zeros or of the wrong length; and last ``COSEError/decryptionFailed`` for a key
+  /// that does not unwrap and for a tag that does not verify. The key is not asked before the
+  /// IV and the ciphertext have passed their checks.
+  ///
+  /// - Parameters:
+  ///   - index: the recipient to read.
+  ///   - key: the recipient's key: for direct the content key, for direct+HKDF the shared
+  ///     secret, for key wrap the key-encryption key, for ECDH the recipient's private key.
+  ///   - senderKey: the sender's static public key, which you trust, for ECDH-SS. It is never
+  ///     taken from the `static key` header; to find it by the `static key id` header, use
+  ///     ``COSEKeySet/keys(withID:)``. When it is given, the recipient `alg` must be ECDH-SS, so a
+  ///     recipient anyone could write cannot stand in for the authenticated sender.
+  ///   - kdfContext: the COSE_KDF_Context fields the application defines.
+  ///   - externalAAD: the externally supplied data the tag covers; empty by default.
+  ///   - detachedCiphertext: the ciphertext when the message does not carry it.
+  ///   - requireProtectedAlgorithm: whether the content `alg` must be in the protected bucket. The
+  ///     recipient `alg` is read from either.
+  ///   - allowedAlgorithms: when not `nil`, both the content `alg` and the recipient `alg` must be
+  ///     in it, direct (-6) included: `[.a256GCM]` refuses a direct recipient, and
+  ///     `[.a256GCM, .direct]` takes it. `decrypt(using:)` does not check the recipient `alg`
+  ///     against it, so add `.direct` when you move a call from there.
+  ///   - understoodCriticalLabels: the `crit` labels the caller handles, in the content headers and
+  ///     in the recipient's. The recipient's `crit` may also list the salt, PartyU and PartyV
+  ///     labels of direct+HKDF and ECDH, and the `ephemeral key` of ECDH.
+  public func decrypt(
+    recipientAt index: Int,
+    using key: some COSERecipientKey,
+    senderKey: COSEKey? = nil,
+    kdfContext: COSEKDFContext = COSEKDFContext(),
+    externalAAD: Data = Data(),
+    detachedCiphertext: Data? = nil,
+    requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
+    understoodCriticalLabels: Set<COSELabel> = []
+  ) throws(COSEError) -> Data {
+    try ContentEncryption.open(
+      headers: headers,
+      ciphertext: ciphertext,
+      context: .encrypt,
+      externalAAD: externalAAD,
+      detachedCiphertext: detachedCiphertext,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
+    ) { algorithm, keyLength throws(COSEError) in
+      let reading = try RecipientReading(
+        recipients,
+        at: index,
+        layerAlgorithm: algorithm,
+        keyLength: keyLength,
+        inMAC: false,
+        senderKey: senderKey,
+        kdfContext: kdfContext,
+        allowedAlgorithms: allowedAlgorithms,
+        understoodCriticalLabels: understoodCriticalLabels
+      )
+      return RecipientContentKey(reading: reading, key: key)
+    }
+  }
+
   /// Encrypts `plaintext` under `algorithm` with the key the sender and the recipient already
   /// share, and writes one direct recipient, `[h'', {1: -6, 4: keyID}, h'']`, with `kid` only when
   /// `keyID` is given (RFC 9052 §8.5.1). The headers and `nonce` work as in
