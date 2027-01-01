@@ -29,7 +29,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 
 ``CWT/CWT/verifiedContent(using:options:)`` runs the COSE check and returns the Claims Set or, for a nested CWT, the inner token to check with its own key. ``CWT/CWT/validatedClaims(using:options:at:leeway:)`` also checks `exp` and `nbf`, and ``CWT/CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` then requires the `iss` and `aud` the caller expects, compared byte for byte.
 
-``CWT/CWT/verifiedContent(using:options:)`` refuses an encrypted CWT. Decrypt the COSE_Encrypt0 or COSE_Encrypt it wraps with `decrypt`, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
+``CWT/CWT/encrypted(_:algorithm:protected:unprotected:externalAAD:nonce:using:)`` builds a COSE_Encrypt0, and ``CWT/CWT/encrypted(_:algorithm:protected:unprotected:recipientKeyID:externalAAD:nonce:using:)`` a COSE_Encrypt with one direct recipient. ``CWT/CWT/Verifier/decryption(_:)`` checks either with the content key, and ``CWT/CWT/Verifier/layers(_:)`` checks a nested CWT with one verifier for each layer, such as `.layers([.decryption(key), .signature(publicKey)])` for a CWT signed and then encrypted.
 
 ## Topics
 
@@ -38,6 +38,13 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 - ``CWT/CWT``
 - ``CWT/CWT/Kind``
 - ``CWTContent``
+
+### Building
+
+- ``CWT/CWT/signed(_:protected:unprotected:externalAAD:detach:using:)``
+- ``CWT/CWT/authenticated(_:algorithm:protected:unprotected:externalAAD:detach:using:)``
+- ``CWT/CWT/encrypted(_:algorithm:protected:unprotected:externalAAD:nonce:using:)``
+- ``CWT/CWT/encrypted(_:algorithm:protected:unprotected:recipientKeyID:externalAAD:nonce:using:)``
 
 ### Claims
 
