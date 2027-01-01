@@ -162,7 +162,9 @@ enum ContentEncryption {
     return (headers, try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad))
   }
 
-  /// The headers that `seal` writes, with `nonce` in them, and the nonce bytes, which a Partial IV XORs into `baseIV`.
+  /// Builds the headers that ``seal(_:algorithm:protected:unprotected:externalAAD:nonce:requireProtectedAlgorithm:context:key:)`` writes, with `nonce` in them.
+  ///
+  /// - Returns: The headers, and the nonce bytes, which a Partial IV XORs into `baseIV`.
   static func sealingHeaders(
     algorithm: COSEAlgorithm,
     protected: CBORMap,
@@ -192,7 +194,9 @@ enum ContentEncryption {
     return (try COSEParsing.headers(protected, withNonce, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm), nonceBytes)
   }
 
-  /// RFC 9052 §5.3 in a fixed order: `crit`, `alg`, the content `alg`, then `recipientStage`, then the nonce, the ciphertext and last the key. `recipientStage` gets the content `alg` and its key length, checks the recipients from public data only, and returns the key, which is not used before the nonce and the ciphertext have passed their checks.
+  /// Runs the decryption of RFC 9052 §5.3 in a fixed order: `crit`, `alg`, the content `alg`, then `recipientStage`, then the nonce, the ciphertext and last the key.
+  ///
+  /// `recipientStage` gets the content `alg` and its key length, checks the recipients from public data only, and returns the key, which is not used before the nonce and the ciphertext have passed their checks.
   static func open<Key: COSEContentKey>(
     headers: COSEHeaders,
     ciphertext: Data?,

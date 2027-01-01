@@ -89,7 +89,9 @@ struct KeyRestrictedRecipientKey: COSERecipientKey {
     throw .unsupportedAlgorithm(algorithm)
   }
 
-  /// Whether the `key_ops` entry `entry` allows `operation`: `derive bits` also allows `derive key`, and `encrypt` and `decrypt` also allow `wrap key` and `unwrap key`.
+  /// Checks whether the `key_ops` entry `entry` allows `operation`: `derive bits` also allows `derive key`, and `encrypt` and `decrypt` also allow `wrap key` and `unwrap key`.
+  ///
+  /// - Returns: `true` when it does.
   private static func entry(_ entry: COSEKeyOperation, allows operation: COSEKeyOperation) -> Bool {
     switch operation {
     case .deriveKey: entry == .deriveKey || entry == .deriveBits
