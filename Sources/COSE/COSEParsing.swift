@@ -42,8 +42,7 @@ enum COSEParsing {
     data.map { .bytes($0) } ?? .null
   }
 
-  /// The payload that the structure covers: the one in the message, or the
-  /// detached one, and never both or neither.
+  /// The payload that the structure covers: the one in the message, or the detached one, and never both or neither.
   static func coveredPayload(_ payload: Data?, detached: Data?) throws(COSEError) -> Data {
     switch (payload, detached) {
     case (let payload?, nil): return payload
@@ -60,9 +59,9 @@ enum COSEParsing {
     return algorithm
   }
 
-  /// ``algorithm(of:requireProtected:allowed:)`` for a MAC. With `allowed` `nil`, HMAC 256/64 is
-  /// refused unless `key` comes from a `COSEKey` whose `alg` is HMAC 256/64: a 32-byte key also
-  /// checks HMAC 256/256, so the sender's `alg` would otherwise choose an 8-byte tag.
+  /// ``algorithm(of:requireProtected:allowed:)`` for a MAC.
+  ///
+  /// With `allowed` `nil`, HMAC 256/64 is refused unless `key` comes from a ``COSEKey`` whose `alg` is HMAC 256/64: a 32-byte key also checks HMAC 256/256, so the sender's `alg` would otherwise choose an 8-byte tag.
   static func macAlgorithm(
     of headers: COSEHeaders,
     requireProtected: Bool,
@@ -77,6 +76,7 @@ enum COSEParsing {
   }
 
   /// `headers` with `alg` set to `algorithm`, in the protected bucket unless it is already there.
+  ///
   /// An `alg` the caller put in `unprotected` is refused unless `requireProtectedAlgorithm` is `false`.
   static func headers(
     _ protected: CBORMap,

@@ -5,9 +5,7 @@ import Testing
 
 @testable import COSE
 
-/// The cose-wg/Examples vectors, folder by folder. A failure file must be
-/// refused at parse or at verification; a pass file must round-trip, reproduce
-/// its intermediate bytes and verify.
+/// The cose-wg/Examples vectors, folder by folder. A failure file must be refused at parse or at verification; a pass file must round-trip, reproduce its intermediate bytes and verify.
 @Suite struct VectorTests {
   private func isTagged(_ bytes: Data) -> Bool { bytes.first.map { $0 >> 5 == 6 } ?? false }
 
@@ -72,8 +70,7 @@ import Testing
     return tally
   }
 
-  /// ECDSA signs with a fresh nonce, so it is signed and verified again; Ed25519
-  /// is deterministic and must give the signature bytes of the vector.
+  /// ECDSA signs with a fresh nonce, so it is signed and verified again; Ed25519 is deterministic and must give the signature bytes of the vector.
   private func signAgain(_ vector: Vector, exact: Bool) throws {
     let keys = signaturesAndKeys(vector)
     let signer = try coseKey(fromJWK: keys[0].key).signer()
@@ -192,12 +189,10 @@ import Testing
     "A128GCM": .a128GCM, "A192GCM": .a192GCM, "A256GCM": .a256GCM, "ChaCha-Poly1305": .chaCha20Poly1305,
   ]
 
-  /// chacha-poly-enc-01 lists its `AAD_hex` with the context "Encrypt1". Its tag verifies under
-  /// "Encrypt0" (RFC 9052 §5.3), so that is the AAD it must give.
+  /// chacha-poly-enc-01 lists its `AAD_hex` with the context "Encrypt1". Its tag verifies under "Encrypt0" (RFC 9052 §5.3), so that is the AAD it must give.
   private static let correctedAAD = ["chacha-poly-enc-01.json": "8368456E63727970743044A101181840"]
 
-  /// The key of the direct recipient, with the Base IV that a Partial IV vector implies: its
-  /// unsent IV XORed with the left-padded Partial IV.
+  /// The key of the direct recipient, with the Base IV that a Partial IV vector implies: its unsent IV XORed with the left-padded Partial IV.
   private func contentKey(_ body: JSON) throws -> any COSEContentKey {
     let key = try coseKey(fromJWK: (body["recipients"] as! [JSON])[0]["key"] as! JSON).symmetricKey()
     var baseIV: Data?
@@ -223,8 +218,7 @@ import Testing
     return .decryptionFailed
   }
 
-  /// `encrypt` on the vector's input, with the IV its `rng_stream` drew or its Partial IV,
-  /// encoded with the changes its `failures` made to the output.
+  /// `encrypt` on the vector's input, with the IV its `rng_stream` drew or its Partial IV, encoded with the changes its `failures` made to the output.
   private func encryptInput(_ vector: Vector, body: JSON, key: any COSEContentKey, enveloped: Bool) throws -> Data {
     let protectedInput = body["protected"] as? JSON ?? [:]
     let unprotectedInput = body["unprotected"] as? JSON ?? [:]
@@ -274,9 +268,7 @@ import Testing
     return message.encoded(tagged: tagged)
   }
 
-  /// Every vector here is AEAD with a direct recipient, so none is skipped. A pass vector must
-  /// round-trip, give its AAD, decrypt to its plaintext, and come out of `encrypt` byte for byte;
-  /// a fail vector must be refused with the error its change calls for.
+  /// Every vector here is AEAD with a direct recipient, so none is skipped. A pass vector must round-trip, give its AAD, decrypt to its plaintext, and come out of `encrypt` byte for byte; a fail vector must be refused with the error its change calls for.
   @Test(arguments: [
     ("encrypted-tests", 4, 6), ("enveloped-tests", 4, 6), ("aes-gcm-examples", 7, 2), ("chacha-poly-examples", 2, 0),
   ])

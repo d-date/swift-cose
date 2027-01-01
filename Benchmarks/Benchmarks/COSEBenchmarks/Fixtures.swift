@@ -29,8 +29,7 @@ func fnv(_ data: some Sequence<UInt8>) -> UInt64 {
   data.reduce(0xCBF2_9CE4_8422_2325) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01B3 }
 }
 
-/// One verification workload. Every closure does the work a consumer does for one message and
-/// returns a number that depends on what it read, so that the tally shows the work happened.
+/// One verification workload. Every closure does the work a consumer does for one message and returns a number that depends on what it read, so that the tally shows the work happened.
 struct Case: Sendable {
   /// Parse, build the structure and verify.
   var verify: @Sendable () throws -> Int
@@ -85,8 +84,7 @@ enum Fixtures {
     return copy
   }
 
-  /// 1. mdoc issuerAuth: ES256, x5chain of two ~800-byte certificates in the unprotected header,
-  /// a ~3 KB tag-24 MSO payload.
+  /// 1. mdoc issuerAuth: ES256, x5chain of two ~800-byte certificates in the unprotected header, a ~3 KB tag-24 MSO payload.
   static func issuerAuth() -> Case {
     var rng = SplitMix64(state: 0x15_5AE5)
     let key = p256Key(seed: 1)
@@ -363,8 +361,7 @@ enum Fixtures {
     )
   }
 
-  /// 6. A CWT shaped like RFC 8392 Appendix A.3: ES256 COSE_Sign1 over a claims set with
-  /// iss, sub, aud, exp, nbf, iat and cti, and a kid in the unprotected header.
+  /// 6. A CWT shaped like RFC 8392 Appendix A.3: ES256 COSE_Sign1 over a claims set with iss, sub, aud, exp, nbf, iat and cti, and a kid in the unprotected header.
   static func cwt() -> Case {
     var rng = SplitMix64(state: 0xC7_0003)
     let key = p256Key(seed: 6)

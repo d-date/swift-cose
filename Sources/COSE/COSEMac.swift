@@ -17,7 +17,12 @@ public struct COSERecipient: Hashable, Sendable {
   /// `nil` when the array has no fourth element.
   public let recipients: [COSERecipient]?
 
-  /// An empty `recipients` is the same as `nil`: COSE has no empty recipient list.
+  /// A recipient from its parts.
+  ///
+  /// - Parameters:
+  ///   - headers: The recipient's headers, where its key management `alg` and `kid` sit.
+  ///   - ciphertext: The recipient's ciphertext; `nil` is CBOR `null`.
+  ///   - recipients: The recipient's own recipients. An empty `recipients` is the same as `nil`: COSE has no empty recipient list.
   public init(headers: COSEHeaders, ciphertext: Data?, recipients: [COSERecipient]? = nil) {
     self.headers = headers
     self.ciphertext = ciphertext
@@ -62,9 +67,12 @@ public struct COSEMac0: Hashable, Sendable {
   /// The MAC tag.
   public let authenticationTag: Data
 
-  /// A message from its parts, as they are;
-  /// ``authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``
-  /// makes an authenticated one.
+  /// A message from its parts, as they are; ``authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)`` makes an authenticated one.
+  ///
+  /// - Parameters:
+  ///   - headers: The protected and unprotected headers.
+  ///   - payload: The payload, or `nil` for a detached payload.
+  ///   - authenticationTag: The MAC tag.
   public init(headers: COSEHeaders, payload: Data?, authenticationTag: Data) {
     self.headers = headers
     self.payload = payload
@@ -73,8 +81,10 @@ public struct COSEMac0: Hashable, Sendable {
 
   /// Reads the array, with or without tag 17.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for another tag, the wrong shape or element types, or
-  /// headers that ``COSEHeaders/init(protectedBytes:unprotected:options:)`` refuses.
+  /// - Parameters:
+  ///   - value: The CBOR value to read.
+  ///   - options: The options that bound the decoding of the protected header.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for another tag, the wrong shape or element types, or headers that ``COSEHeaders/init(protectedBytes:unprotected:options:)`` refuses.
   public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Mac0", counts: 4...4)
     headers = try COSEHeaders(array, options: options)
@@ -82,26 +92,39 @@ public struct COSEMac0: Hashable, Sendable {
     authenticationTag = try COSEParsing.bytes(array[3], "The tag")
   }
 
-  /// Decodes `data` and reads it as ``init(_:options:)`` does. Malformed CBOR throws
-  /// ``COSEError/invalidFormat(_:)``.
+  /// Decodes `data` and reads it as ``init(_:options:)`` does.
+  ///
+  /// - Parameters:
+  ///   - data: The CBOR encoding of the message.
+  ///   - options: The options that bound the decoding of `data` and of the protected header.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for malformed CBOR.
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
-  /// The message as CBOR, wrapped in tag 17 unless `tagged` is `false`.
+  /// The message as CBOR.
+  ///
+  /// - Parameter tagged: Whether to wrap the message in tag 17.
+  /// - Returns: The message as a CBOR value.
   public func cborValue(tagged: Bool = true) -> CBORValue {
     COSEParsing.wrap(headers.cborValues + [COSEParsing.optional(payload), .bytes(authenticationTag)], tag: Self.tag, tagged: tagged)
   }
 
-  /// The message encoded as CBOR, with tag 17 unless `tagged` is `false`.
+  /// The message encoded as CBOR.
+  ///
+  /// - Parameter tagged: Whether to wrap the message in tag 17.
+  /// - Returns: The encoded message.
   public func encoded(tagged: Bool = true) -> Data {
     cborValue(tagged: tagged).encoded
   }
 
   /// The `MAC_structure` bytes.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` when the payload is detached and `detachedPayload` is
-  /// `nil`, or when both are present.
+  /// - Parameters:
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detachedPayload: The payload when the message does not carry it.
+  /// - Returns: The encoded `MAC_structure`.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` when the payload is detached and `detachedPayload` is `nil`, or when both are present.
   public func toBeMACed(externalAAD: Data = Data(), detachedPayload: Data? = nil) throws(COSEError) -> Data {
     COSEStructure.mac0(
       protectedBytes: headers.signedProtectedBytes,
@@ -112,18 +135,16 @@ public struct COSEMac0: Hashable, Sendable {
 
   /// Checks the tag in constant time, throwing ``COSEError/verificationFailed`` when it does not match.
   ///
-  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a
-  /// 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name
-  /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
-  /// 256/64, to accept it.
+  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC 256/64, to accept it.
   ///
-  /// Throws, in this order: ``COSEError/criticalHeaderNotUnderstood(_:)``;
-  /// ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`;
-  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC
-  /// 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that
-  /// ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws:
-  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or
-  /// ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
+  /// - Parameters:
+  ///   - key: The MAC key, which gets the message's `alg`.
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detachedPayload: The payload when the message does not carry it.
+  ///   - requireProtectedAlgorithm: Whether `alg` must be in the protected bucket.
+  ///   - allowedAlgorithms: When not `nil`, the only `alg` values accepted.
+  ///   - understoodCriticalLabels: The `crit` labels the caller handles; any other fails.
+  /// - Throws: In this order: ``COSEError/criticalHeaderNotUnderstood(_:)``; ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws: ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
@@ -138,14 +159,21 @@ public struct COSEMac0: Hashable, Sendable {
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
-  /// Computes the tag of `payload` under `algorithm`, leaving the payload out of the message when
-  /// `detach` is set. `alg` is added to the protected header unless it is already there; one in
-  /// `unprotected` is refused unless `requireProtectedAlgorithm` is `false`.
+  /// Computes the tag of `payload` under `algorithm`.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for an `alg` header that is not `algorithm`, or headers
-  /// that ``COSEHeaders/init(protected:unprotected:)`` refuses, and whatever the key throws: for a
-  /// `SymmetricKey`, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not HMAC and
-  /// ``COSEError/invalidKey(_:)`` for a key shorter than the algorithm needs.
+  /// `alg` is added to the protected header unless it is already there.
+  ///
+  /// - Parameters:
+  ///   - payload: The payload to authenticate.
+  ///   - algorithm: The MAC algorithm.
+  ///   - protected: The message's protected header, before `alg` is added.
+  ///   - unprotected: The message's unprotected header.
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detach: Whether to leave the payload out of the message.
+  ///   - requireProtectedAlgorithm: Whether an `alg` in `unprotected` is refused.
+  ///   - key: The MAC key, which gets `algorithm`.
+  /// - Returns: The authenticated message.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for an `alg` header that is not `algorithm`, or headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, and whatever the key throws: for a `SymmetricKey`, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not HMAC and ``COSEError/invalidKey(_:)`` for a key shorter than the algorithm needs.
   public static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,
@@ -182,8 +210,14 @@ public struct COSEMac: Hashable, Sendable {
   /// The recipients, at least one.
   public let recipients: [COSERecipient]
 
-  /// A message from its parts, as they are. Throws ``COSEError/invalidFormat(_:)`` if `recipients`
-  /// is empty.
+  /// A message from its parts, as they are.
+  ///
+  /// - Parameters:
+  ///   - headers: The protected and unprotected headers.
+  ///   - payload: The payload, or `nil` for a detached payload.
+  ///   - authenticationTag: The MAC tag.
+  ///   - recipients: The recipients, at least one.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` if `recipients` is empty.
   public init(headers: COSEHeaders, payload: Data?, authenticationTag: Data, recipients: [COSERecipient]) throws(COSEError) {
     guard !recipients.isEmpty else { throw .invalidFormat("A COSE_Mac needs at least one recipient") }
     self.headers = headers
@@ -194,8 +228,10 @@ public struct COSEMac: Hashable, Sendable {
 
   /// Reads the array, with or without tag 97.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for another tag, the wrong shape or element types, no
-  /// recipients, or headers that ``COSEHeaders/init(protectedBytes:unprotected:options:)`` refuses.
+  /// - Parameters:
+  ///   - value: The CBOR value to read.
+  ///   - options: The options that bound the decoding of each protected header.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for another tag, the wrong shape or element types, no recipients, or headers that ``COSEHeaders/init(protectedBytes:unprotected:options:)`` refuses.
   public init(_ value: CBORValue, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     let array = try COSEParsing.elements(of: value, tag: Self.tag, name: "COSE_Mac", counts: 5...5)
     headers = try COSEHeaders(array, options: options)
@@ -204,13 +240,20 @@ public struct COSEMac: Hashable, Sendable {
     recipients = try COSERecipient.list(array[4], options: options)
   }
 
-  /// Decodes `data` and reads it as ``init(_:options:)`` does. Malformed CBOR throws
-  /// ``COSEError/invalidFormat(_:)``.
+  /// Decodes `data` and reads it as ``init(_:options:)`` does.
+  ///
+  /// - Parameters:
+  ///   - data: The CBOR encoding of the message.
+  ///   - options: The options that bound the decoding of `data` and of each protected header.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for malformed CBOR.
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     try self.init(try decodeCBOR(data, options: options), options: options)
   }
 
-  /// The message as CBOR, wrapped in tag 97 unless `tagged` is `false`.
+  /// The message as CBOR.
+  ///
+  /// - Parameter tagged: Whether to wrap the message in tag 97.
+  /// - Returns: The message as a CBOR value.
   public func cborValue(tagged: Bool = true) -> CBORValue {
     COSEParsing.wrap(
       headers.cborValues + [COSEParsing.optional(payload), .bytes(authenticationTag), .array(recipients.map(\.cborValue))],
@@ -219,15 +262,21 @@ public struct COSEMac: Hashable, Sendable {
     )
   }
 
-  /// The message encoded as CBOR, with tag 97 unless `tagged` is `false`.
+  /// The message encoded as CBOR.
+  ///
+  /// - Parameter tagged: Whether to wrap the message in tag 97.
+  /// - Returns: The encoded message.
   public func encoded(tagged: Bool = true) -> Data {
     cborValue(tagged: tagged).encoded
   }
 
   /// The `MAC_structure` bytes.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` when the payload is detached and `detachedPayload` is
-  /// `nil`, or when both are present.
+  /// - Parameters:
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detachedPayload: The payload when the message does not carry it.
+  /// - Returns: The encoded `MAC_structure`.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` when the payload is detached and `detachedPayload` is `nil`, or when both are present.
   public func toBeMACed(externalAAD: Data = Data(), detachedPayload: Data? = nil) throws(COSEError) -> Data {
     COSEStructure.mac(
       protectedBytes: headers.signedProtectedBytes,
@@ -238,18 +287,16 @@ public struct COSEMac: Hashable, Sendable {
 
   /// Checks the tag in constant time, throwing ``COSEError/verificationFailed`` when it does not match.
   ///
-  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a
-  /// 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name
-  /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
-  /// 256/64, to accept it.
+  /// With `allowedAlgorithms` `nil`, any `alg` the key accepts is taken except HMAC 256/64: a 32-byte key also checks HMAC 256/256, so the sender's `alg` would choose an 8-byte tag. Name it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC 256/64, to accept it.
   ///
-  /// Throws, in this order: ``COSEError/criticalHeaderNotUnderstood(_:)``;
-  /// ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`;
-  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC
-  /// 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that
-  /// ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws:
-  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or
-  /// ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
+  /// - Parameters:
+  ///   - key: The MAC key, which gets the message's `alg`.
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detachedPayload: The payload when the message does not carry it.
+  ///   - requireProtectedAlgorithm: Whether `alg` must be in the protected bucket.
+  ///   - allowedAlgorithms: When not `nil`, the only `alg` values accepted.
+  ///   - understoodCriticalLabels: The `crit` labels the caller handles; any other fails.
+  /// - Throws: In this order: ``COSEError/criticalHeaderNotUnderstood(_:)``; ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws: ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
@@ -313,14 +360,22 @@ public struct COSEMac: Hashable, Sendable {
     guard try macKey.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
-  /// Computes the tag of `payload` under `algorithm` with a key the caller already shares with the
-  /// recipients, as with direct keys; `recipients` are written as given. `detach` and `alg` work as
-  /// in ``COSEMac0/authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``.
+  /// Computes the tag of `payload` under `algorithm` with a key the caller already shares with the recipients, as with direct keys.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for no recipients, an `alg` header that is not
-  /// `algorithm`, or headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, and whatever
-  /// the key throws: for a `SymmetricKey`, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm
-  /// that is not HMAC and ``COSEError/invalidKey(_:)`` for a key shorter than the algorithm needs.
+  /// `detach` and `alg` work as in ``COSEMac0/authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``.
+  ///
+  /// - Parameters:
+  ///   - payload: The payload to authenticate.
+  ///   - algorithm: The MAC algorithm.
+  ///   - protected: The message's protected header, before `alg` is added.
+  ///   - unprotected: The message's unprotected header.
+  ///   - recipients: The recipients, which are written as given.
+  ///   - externalAAD: The externally supplied data the tag covers; empty by default.
+  ///   - detach: Whether to leave the payload out of the message.
+  ///   - requireProtectedAlgorithm: Whether an `alg` in `unprotected` is refused.
+  ///   - key: The key shared with the recipients, which gets `algorithm`.
+  /// - Returns: The authenticated message.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for no recipients, an `alg` header that is not `algorithm`, or headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, and whatever the key throws: for a `SymmetricKey`, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not HMAC and ``COSEError/invalidKey(_:)`` for a key shorter than the algorithm needs.
   public static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,

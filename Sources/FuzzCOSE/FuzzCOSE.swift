@@ -8,8 +8,7 @@ private enum Keys {
   static let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
   /// Every HMAC the key can check, so inputs with HMAC 256/64 still reach the tag compare.
   static let macAlgorithms: Set<COSEAlgorithm> = [.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512]
-  /// A 32-byte key, so A256GCM and ChaCha20/Poly1305 inputs reach the tag check, with a Base IV
-  /// for inputs that carry a Partial IV.
+  /// A 32-byte key, so A256GCM and ChaCha20/Poly1305 inputs reach the tag check, with a Base IV for inputs that carry a Partial IV.
   static let contentKey = try! COSEKey.symmetric(SymmetricKey(data: Data(repeating: 2, count: 32)), baseIV: Data(repeating: 3, count: 12)).contentKey()
   /// Keys of 16, 24 and 32 bytes, for AES-GCM, key wrap and direct+HKDF, and of 64 for HMAC 512/512.
   static let recipientKeys = [16, 24, 32, 64].map { SymmetricKey(data: Data(repeating: 4, count: $0)) }
@@ -23,8 +22,7 @@ private enum Keys {
   static let senderKey = try! COSEKey(verifier)
 }
 
-/// Reads and checks every countersignature on `target`, and those on them. Putting the first
-/// one back must give `target` again.
+/// Reads and checks every countersignature on `target`, and those on them. Putting the first one back must give `target` again.
 private func checkCountersignatures<Target: COSECountersignable & Hashable>(_ target: Target) {
   let detached: [Data?] = [nil, Data()]
   _ = try? target.abbreviatedCountersignature()

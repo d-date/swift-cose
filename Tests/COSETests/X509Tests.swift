@@ -4,8 +4,7 @@ import Testing
 
 @testable import COSE
 
-/// RFC 9360 header parameters: the cose-wg/Examples `x509-examples`, then the
-/// shapes the RFC allows and the ones this package refuses.
+/// RFC 9360 header parameters: the cose-wg/Examples `x509-examples`, then the shapes the RFC allows and the ones this package refuses.
 @Suite struct X509Tests {
   private static let directory = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Vectors/x509-examples")
 
@@ -13,9 +12,7 @@ import Testing
 
   /// The first signer's headers of `signed-0N`, after the signature verifies.
   ///
-  /// `signed-01` and `signed-02` carry the signer's `kid` as a text string, which RFC 9052 §3.1
-  /// does not allow, so with `textKeyID` the message must be refused as it is and is then read
-  /// without that unprotected `kid`, which the signature does not cover.
+  /// `signed-01` and `signed-02` carry the signer's `kid` as a text string, which RFC 9052 §3.1 does not allow, so with `textKeyID` the message must be refused as it is and is then read without that unprotected `kid`, which the signature does not cover.
   private func signerHeaders(_ name: String, textKeyID: Bool = false) throws -> COSEHeaders {
     let json = try JSONSerialization.jsonObject(with: file(name)) as! JSON
     let sign = (json["input"] as! JSON)["sign"] as! JSON

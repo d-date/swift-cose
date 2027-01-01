@@ -122,10 +122,10 @@ extension COSEKey {
 
   /// A MAC authenticator for the `k` of this key, bound by its `alg` and `key_ops`.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does. When it is used, the
-  /// authenticator throws ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`,
-  /// and ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `MAC create` or `MAC verify` for
-  /// the call, or the key is shorter than the algorithm needs.
+  /// When it is used, the authenticator throws ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`, and ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `MAC create` or `MAC verify` for the call, or the key is shorter than the algorithm needs.
+  ///
+  /// - Returns: The authenticator.
+  /// - Throws: ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does.
   public func authenticator() throws(COSEError) -> any COSEAuthenticator {
     let key = try symmetricKey()
     let operations = keyOperations
@@ -137,14 +137,12 @@ extension COSEKey {
     )
   }
 
-  /// A content key for the `k` of this key, bound by its `alg` and `key_ops`, with its Base IV as
-  /// ``COSEContentKey/baseIV`` (RFC 9053 §4.1, §4.3).
+  /// A content key for the `k` of this key, bound by its `alg` and `key_ops`, with its Base IV as ``COSEContentKey/baseIV`` (RFC 9053 §4.1, §4.3).
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does. When it is used, the content
-  /// key throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `encrypt` or `decrypt` for
-  /// the call, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`, and what
-  /// `SymmetricKey` throws, for example ``COSEError/invalidKey(_:)`` for a `k` of another length
-  /// than the algorithm's key.
+  /// When it is used, the content key throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `encrypt` or `decrypt` for the call, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`, and what `SymmetricKey` throws, for example ``COSEError/invalidKey(_:)`` for a `k` of another length than the algorithm's key.
+  ///
+  /// - Returns: The content key.
+  /// - Throws: ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does.
   public func contentKey() throws(COSEError) -> any COSEContentKey {
     let key = try symmetricKey()
     let operations = keyOperations

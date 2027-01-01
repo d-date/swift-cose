@@ -8,27 +8,32 @@ import Crypto
 #endif
 
 /// Encrypts and decrypts COSE content with an AEAD algorithm (RFC 9052 §5.3, RFC 9053 §4).
+///
 /// Conform a type from any package, such as a key held in hardware, to plug it in.
 ///
-/// `SymmetricKey` conforms, and ``COSEKey/contentKey()`` returns one bound by the key's `alg`,
-/// `key_ops` and Base IV. `encrypt` and `decrypt` of ``COSEEncrypt0`` and ``COSEEncrypt`` hand a
-/// conforming key only A128GCM, A192GCM, A256GCM or ChaCha20/Poly1305, with a 12-byte nonce, and
-/// the ciphertext carries the 16-byte tag at its end.
+/// `SymmetricKey` conforms, and ``COSEKey/contentKey()`` returns one bound by the key's `alg`, `key_ops` and Base IV. ``COSEEncrypt0/encrypt(plaintext:algorithm:protected:unprotected:externalAAD:nonce:requireProtectedAlgorithm:using:)``, ``COSEEncrypt/encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``, ``COSEEncrypt0/decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` and ``COSEEncrypt/decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` hand a conforming key only A128GCM, A192GCM, A256GCM or ChaCha20/Poly1305, with a 12-byte nonce, and the ciphertext carries the 16-byte tag at its end.
 public protocol COSEContentKey: Sendable {
-  /// `plaintext` encrypted under `algorithm` and `nonce`, authenticating
-  /// `additionalAuthenticatedData`, with the tag appended.
+  /// `plaintext` encrypted under `algorithm` and `nonce`, authenticating `additionalAuthenticatedData`, with the tag appended.
   ///
-  /// Throws ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm the key cannot use, and
-  /// ``COSEError/invalidKey(_:)`` for a key that does not fit it.
+  /// - Parameters:
+  ///   - plaintext: The content to encrypt.
+  ///   - algorithm: The algorithm to encrypt under.
+  ///   - nonce: The nonce to encrypt under.
+  ///   - additionalAuthenticatedData: The additional data that the tag authenticates.
+  /// - Returns: The ciphertext, with the tag appended.
+  /// - Throws: ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm the key cannot use, and ``COSEError/invalidKey(_:)`` for a key that does not fit it.
   func encryptContent(_ plaintext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data
   /// The plaintext of `ciphertext`, whose tag is appended to it.
   ///
-  /// Throws as ``encryptContent(_:algorithm:nonce:additionalAuthenticatedData:)`` does, and
-  /// ``COSEError/decryptionFailed`` when the tag does not verify. On any failure it returns no
-  /// plaintext.
+  /// - Parameters:
+  ///   - ciphertext: The ciphertext to decrypt.
+  ///   - algorithm: The algorithm to decrypt under.
+  ///   - nonce: The nonce to decrypt under.
+  ///   - additionalAuthenticatedData: The additional data that the tag authenticates.
+  /// - Returns: The plaintext.
+  /// - Throws: As ``encryptContent(_:algorithm:nonce:additionalAuthenticatedData:)`` does, and ``COSEError/decryptionFailed`` when the tag does not verify. On any failure it returns no plaintext.
   func decryptContent(_ ciphertext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data
-  /// The Base IV of the key's context (RFC 9052 §3.1, §7.1), which a Partial IV is XORed into;
-  /// `nil` by default.
+  /// The Base IV of the key's context (RFC 9052 §3.1, §7.1), which a Partial IV is XORed into; `nil` by default.
   var baseIV: Data? { get }
 }
 
@@ -37,34 +42,30 @@ extension COSEContentKey {
   public var baseIV: Data? { nil }
 }
 
-/// Where `encrypt` of ``COSEEncrypt0`` and ``COSEEncrypt`` takes the nonce from (RFC 9052 §3.1).
+/// Where ``COSEEncrypt0/encrypt(plaintext:algorithm:protected:unprotected:externalAAD:nonce:requireProtectedAlgorithm:using:)`` and ``COSEEncrypt/encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)`` take the nonce from (RFC 9052 §3.1).
 ///
-/// Keep the default, ``random``. AES-GCM and ChaCha20/Poly1305 lose both confidentiality and
-/// integrity when a key encrypts two messages under one nonce (RFC 9053 §4.1.1, §4.3.1): the XOR
-/// of the two plaintexts leaks, and tags can be forged. ``iv(_:)`` and ``partialIV(_:)`` are for
-/// protocols that fix the nonce, such as a message counter, and for test vectors. With them the
-/// caller must make sure that a key never sees the same nonce twice.
+/// Keep the default, ``random``. AES-GCM and ChaCha20/Poly1305 lose both confidentiality and integrity when a key encrypts two messages under one nonce (RFC 9053 §4.1.1, §4.3.1): the XOR of the two plaintexts leaks, and tags can be forged. ``iv(_:)`` and ``partialIV(_:)`` are for protocols that fix the nonce, such as a message counter, and for test vectors. With them the caller must make sure that a key never sees the same nonce twice.
 ///
 /// A minor release may add cases.
 @nonexhaustive
 public enum COSENonce: Hashable, Sendable {
   /// A fresh random 12-byte IV, written to the unprotected `IV` header.
   case random
-  /// `iv` as the nonce, written to the unprotected `IV` header. It must be 12 bytes.
+  /// `iv` as the nonce, written to the unprotected `IV` header.
+  ///
+  /// It must be 12 bytes.
   case iv(Data)
-  /// `partialIV` left-padded with zeros to 12 bytes and XORed with the key's
-  /// ``COSEContentKey/baseIV``, and written to the unprotected `Partial IV` header. It must be at
-  /// most 12 bytes, and the key needs a 12-byte Base IV.
+  /// `partialIV` left-padded with zeros to 12 bytes and XORed with the key's ``COSEContentKey/baseIV``, and written to the unprotected `Partial IV` header.
+  ///
+  /// It must be at most 12 bytes, and the key needs a 12-byte Base IV.
   case partialIV(Data)
 }
 
-/// A128GCM, A192GCM and A256GCM with swift-crypto's `AES.GCM`, and ChaCha20/Poly1305 with
-/// `ChaChaPoly`. The key must be exactly as long as the algorithm's key: 16, 24 or 32 bytes for
-/// AES-GCM and 32 for ChaCha20/Poly1305 (RFC 9053 §4.1, §4.3).
+/// A128GCM, A192GCM and A256GCM with swift-crypto's `AES.GCM`, and ChaCha20/Poly1305 with `ChaChaPoly`.
 ///
-/// A 32-byte key takes both A256GCM and ChaCha20/Poly1305. RFC 9053 §6.1.1.1 asks for one
-/// algorithm per key, so pin it with `allowedAlgorithms`, or use the ``COSEKey/contentKey()`` of
-/// a key whose `alg` names it.
+/// The key must be exactly as long as the algorithm's key: 16, 24 or 32 bytes for AES-GCM and 32 for ChaCha20/Poly1305 (RFC 9053 §4.1, §4.3).
+///
+/// A 32-byte key takes both A256GCM and ChaCha20/Poly1305. RFC 9053 §6.1.1.1 asks for one algorithm per key, so pin it with `allowedAlgorithms`, or use the ``COSEKey/contentKey()`` of a key whose `alg` names it.
 extension SymmetricKey: COSEContentKey {
   private func requireContentKey(for algorithm: COSEAlgorithm, nonce: Data) throws(COSEError) {
     guard let length = algorithm.contentKeyLength else { throw .unsupportedAlgorithm(algorithm) }
@@ -76,9 +77,13 @@ extension SymmetricKey: COSEContentKey {
 
   /// `plaintext` encrypted with AES-GCM or ChaCha20/Poly1305, with the 16-byte tag appended.
   ///
-  /// Throws, in this order: ``COSEError/unsupportedAlgorithm(_:)`` for any other algorithm,
-  /// ``COSEError/invalidKey(_:)`` for a key of another length than the algorithm's, and
-  /// ``COSEError/invalidFormat(_:)`` for a nonce that is not 12 bytes.
+  /// - Parameters:
+  ///   - plaintext: The content to encrypt.
+  ///   - algorithm: The algorithm, one of A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305.
+  ///   - nonce: The 12-byte nonce.
+  ///   - additionalAuthenticatedData: The additional data that the tag authenticates.
+  /// - Returns: The ciphertext, with the 16-byte tag appended.
+  /// - Throws: In this order: ``COSEError/unsupportedAlgorithm(_:)`` for any other algorithm, ``COSEError/invalidKey(_:)`` for a key of another length than the algorithm's, and ``COSEError/invalidFormat(_:)`` for a nonce that is not 12 bytes.
   public func encryptContent(_ plaintext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data {
     try requireContentKey(for: algorithm, nonce: nonce)
     // The boxes' ciphertext is a slice of their combined bytes; copying it starts the result at 0.
@@ -96,9 +101,13 @@ extension SymmetricKey: COSEContentKey {
 
   /// The plaintext of `ciphertext`, whose last 16 bytes are the tag.
   ///
-  /// Throws as ``encryptContent(_:algorithm:nonce:additionalAuthenticatedData:)`` does, and then
-  /// ``COSEError/decryptionFailed`` for a ciphertext shorter than the tag or a tag that does not
-  /// verify.
+  /// - Parameters:
+  ///   - ciphertext: The ciphertext to decrypt.
+  ///   - algorithm: The algorithm, one of A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305.
+  ///   - nonce: The 12-byte nonce.
+  ///   - additionalAuthenticatedData: The additional data that the tag authenticates.
+  /// - Returns: The plaintext.
+  /// - Throws: As ``encryptContent(_:algorithm:nonce:additionalAuthenticatedData:)`` does, and then ``COSEError/decryptionFailed`` for a ciphertext shorter than the tag or a tag that does not verify.
   public func decryptContent(_ ciphertext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data {
     try requireContentKey(for: algorithm, nonce: nonce)
     guard ciphertext.count >= ContentEncryption.tagLength else { throw .decryptionFailed }
@@ -118,9 +127,7 @@ extension SymmetricKey: COSEContentKey {
 }
 
 extension COSEAlgorithm {
-  /// The key length in bytes of an AEAD algorithm that `encrypt` and `decrypt` take; `nil` for
-  /// every other algorithm, so HMAC, `direct`, AES-CCM and the AES-CTR and AES-CBC of RFC 9459
-  /// are refused.
+  /// The key length in bytes of an AEAD algorithm that ``COSEEncrypt0/encrypt(plaintext:algorithm:protected:unprotected:externalAAD:nonce:requireProtectedAlgorithm:using:)``, ``COSEEncrypt/encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``, ``COSEEncrypt0/decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` and ``COSEEncrypt/decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` take; `nil` for every other algorithm, so HMAC, `direct`, AES-CCM and the AES-CTR and AES-CBC of RFC 9459 are refused.
   var contentKeyLength: Int? {
     switch self {
     case .a128GCM: 16
@@ -224,8 +231,7 @@ enum ContentEncryption {
     return try key.decryptContent(sealed, algorithm: algorithm, nonce: nonce, additionalAuthenticatedData: aad)
   }
 
-  /// The nonce (RFC 9052 §3.1): `iv` as it is, or `partialIV` left-padded with zeros and XORed
-  /// with `baseIV`.
+  /// The nonce (RFC 9052 §3.1): `iv` as it is, or `partialIV` left-padded with zeros and XORed with `baseIV`.
   static func nonce(iv: Data?, partialIV: Data?, baseIV: Data?) throws(COSEError) -> Data {
     if let iv {
       guard iv.count == nonceLength else { throw .invalidFormat("The IV must be \(nonceLength) bytes") }
@@ -240,8 +246,7 @@ enum ContentEncryption {
     return Data(zip(baseIV, padded).map { $0 ^ $1 })
   }
 
-  /// A direct recipient (RFC 9052 §8.5.1, RFC 9053 §6.1.1): `alg` -6, an empty protected header,
-  /// an empty ciphertext and no recipients of its own.
+  /// A direct recipient (RFC 9052 §8.5.1, RFC 9053 §6.1.1): `alg` -6, an empty protected header, an empty ciphertext and no recipients of its own.
   static func requireDirect(_ recipient: COSERecipient) throws(COSEError) {
     let algorithm = try recipient.headers.algorithm(requireProtected: false)
     guard algorithm == .direct else { throw .unsupportedAlgorithm(algorithm) }
