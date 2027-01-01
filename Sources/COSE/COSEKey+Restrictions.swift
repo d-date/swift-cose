@@ -79,7 +79,7 @@ extension COSEKey {
     }
   }
 
-  /// The algorithms a signer for this EC2 or OKP key may write: its own, or the fully-specified one.
+  /// The algorithms that fit this EC2 or OKP key: its own, or the fully-specified one.
   var curveAlgorithms: Set<COSEAlgorithm> {
     switch (keyType, curve) {
     case (.ec2, .p256): [.es256, .esp256]
