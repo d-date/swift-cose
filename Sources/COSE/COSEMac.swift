@@ -10,9 +10,9 @@ import CBOR
 ///
 /// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
 /// and ``COSEMac/verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// check one recipient's headers and shape for its algorithm (RFC 9053 §6) before they ask the
-/// key for anything. Direct (-6) recovers the key; direct+HKDF, AES key wrap and ECDH recipients
-/// pass the same checks and then throw ``COSEError/unsupportedAlgorithm(_:)``.
+/// check one recipient's headers and shape for its algorithm before they ask the key for
+/// anything, and then recover the content or MAC key from it with direct, direct+HKDF, AES key
+/// wrap or ECDH (RFC 9053 §6).
 public struct COSERecipient: Hashable, Sendable {
   /// The recipient's headers, where its key management `alg` and `kid` sit.
   public let headers: COSEHeaders

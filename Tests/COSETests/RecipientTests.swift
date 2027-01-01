@@ -420,19 +420,17 @@ import Testing
     #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) { try message.decrypt(using: key) }
   }
 
-  /// Until key derivation, key wrap and key agreement are filled in, a recipient of theirs that
-  /// passes every public check gets no further than ``COSEError/unsupportedAlgorithm(_:)``.
-  @Test func theFamiliesStillToComeStopAtUnsupportedAlgorithm() throws {
+  /// A direct+HKDF or key wrap recipient that passes every public check asks the key once, when the
+  /// content is decrypted or the tag checked; the key here is not the sender's, so both fail.
+  @Test func aRecipientThatPassesTheChecksAsksTheKeyOnce() throws {
     let sealed = try COSEEncrypt.encrypt(plaintext: Data("x".utf8), algorithm: .a256GCM, using: key)
-    let cases: [(COSEAlgorithm, COSERecipient, COSEKey?)] = [
-      (.directHKDFSHA256, try recipient(salt, protected: [1: -10]), nil),
-      (.a256KW, try recipient([1: -5], ciphertext: Data(count: 40)), nil),
-      (.ecdhESA256KW, try recipient([-1: ephemeral], protected: [1: -31], ciphertext: Data(count: 40)), nil),
-      (.ecdhSSHKDF256, try recipient(salt, protected: [1: -27]), try COSEKey(P256.Signing.PrivateKey().publicKey)),
-    ]
-    for (algorithm, recipient, senderKey) in cases {
-      let message = try COSEEncrypt(headers: sealed.headers, ciphertext: sealed.ciphertext, recipients: [recipient])
-      #expect(throws: COSEError.unsupportedAlgorithm(algorithm)) { try message.decrypt(recipientAt: 0, using: key, senderKey: senderKey) }
+    for recipient in [try recipient(salt, protected: [1: -10]), try recipient([1: -5], ciphertext: Data(count: 40))] {
+      let spy = CountingRecipientKey(secret: key)
+      let encrypted = try COSEEncrypt(headers: sealed.headers, ciphertext: sealed.ciphertext, recipients: [recipient])
+      #expect(throws: COSEError.self) { try encrypted.decrypt(recipientAt: 0, using: spy) }
+      let authenticated = try COSEMac(headers: COSEHeaders(protected: [1: 5]), payload: Data(), authenticationTag: Data(count: 32), recipients: [recipient])
+      #expect(throws: COSEError.self) { try authenticated.verify(recipientAt: 0, using: spy) }
+      #expect(spy.calls.count == 2)
     }
   }
 }
@@ -818,23 +816,16 @@ import Testing
     #expect(spy.calls.count == 0)
   }
 
-  /// Until direct+HKDF, key wrap and key agreement are filled in, a recipient of theirs that
-  /// passes every check gets no further than ``COSEError/unsupportedAlgorithm(_:)``.
-  @Test func theFamiliesStillToComeStopAtUnsupportedAlgorithm() {
-    let cases: [COSEKeyDistribution] = [
-      distribution(.directHKDFSHA256, .keyDerivation(secret: spy)),
-      distribution(.a256KW, .keyWrap(key: spy)),
-      distribution(.ecdhESHKDF512, .keyAgreement(recipientKey: peer, senderKey: nil)),
-      distribution(.ecdhSSHKDF256, .keyAgreement(recipientKey: peer, senderKey: spy), unprotected: [-2: peer.cborValue]),
-      distribution(.ecdhESA128KW, .keyAgreement(recipientKey: peer, senderKey: nil)),
-      distribution(.ecdhSSA256KW, .keyAgreement(recipientKey: peer, senderKey: spy)),
-    ]
-    for recipient in cases {
-      #expect(throws: COSEError.unsupportedAlgorithm(recipient.algorithm)) { try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, recipients: [recipient]) }
-      #expect(throws: COSEError.unsupportedAlgorithm(recipient.algorithm)) { try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA512, recipients: [recipient]) }
-    }
-    #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) {
-      try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, recipients: [distribution(.a128KW, .keyWrap(key: spy)), cases[4]])
+  /// A direct+HKDF or key wrap recipient that passes every check asks its key once per message.
+  @Test func aRecipientThatPassesTheChecksAsksTheKeyOnce() {
+    let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+    let secret = CountingRecipientKey(secret: key)
+    let keyEncryptionKey = CountingRecipientKey(secret: key)
+    let cases = [(distribution(.directHKDFSHA256, .keyDerivation(secret: secret)), secret), (distribution(.a256KW, .keyWrap(key: keyEncryptionKey)), keyEncryptionKey)]
+    for (recipient, counting) in cases {
+      _ = try? COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, recipients: [recipient])
+      _ = try? COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA512, recipients: [recipient])
+      #expect(counting.calls.count == 2, "\(recipient.algorithm)")
     }
   }
 }
