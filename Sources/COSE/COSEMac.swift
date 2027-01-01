@@ -116,11 +116,13 @@ public struct COSEMac0: Hashable, Sendable {
   /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
   /// 256/64, to accept it.
   ///
-  /// Throws ``COSEError/criticalHeaderNotUnderstood(_:)`` first, then ``COSEError/invalidFormat(_:)``
-  /// for a missing or unprotected `alg` or a payload as ``toBeMACed(externalAAD:detachedPayload:)``
-  /// refuses, ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` that `allowedAlgorithms` or the
-  /// key refuses, and ``COSEError/invalidKey(_:)`` from the key, for example one shorter than the
-  /// algorithm needs.
+  /// Throws, in this order: ``COSEError/criticalHeaderNotUnderstood(_:)``;
+  /// ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`;
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC
+  /// 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that
+  /// ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws:
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or
+  /// ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
@@ -242,11 +244,13 @@ public struct COSEMac: Hashable, Sendable {
   /// it in `allowedAlgorithms`, or use the authenticator of a ``COSEKey`` whose `alg` is HMAC
   /// 256/64, to accept it.
   ///
-  /// Throws ``COSEError/criticalHeaderNotUnderstood(_:)`` first, then ``COSEError/invalidFormat(_:)``
-  /// for a missing or unprotected `alg` or a payload as ``toBeMACed(externalAAD:detachedPayload:)``
-  /// refuses, ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` that `allowedAlgorithms` or the
-  /// key refuses, and ``COSEError/invalidKey(_:)`` from the key, for example one shorter than the
-  /// algorithm needs.
+  /// Throws, in this order: ``COSEError/criticalHeaderNotUnderstood(_:)``;
+  /// ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`;
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` outside `allowedAlgorithms`, or for HMAC
+  /// 256/64 as above; ``COSEError/invalidFormat(_:)`` for a payload that
+  /// ``toBeMACed(externalAAD:detachedPayload:)`` refuses; and what the key throws:
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` it cannot use, or
+  /// ``COSEError/invalidKey(_:)``, for example for a key shorter than the algorithm needs.
   public func verify(
     using key: some COSEAuthenticator,
     externalAAD: Data = Data(),
