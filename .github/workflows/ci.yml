@@ -25,6 +25,29 @@ jobs:
       - name: Test
         run: swift test
 
+  dependency-floors:
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
+      - name: Test at the lowest versions Package.swift allows
+        run: |
+          # The other jobs resolve the newest releases, so only this one shows that each `from:` floor still builds.
+          perl -pi -e 's/(\.package\(url: "[^"]+", )from: ("[0-9]+\.[0-9]+\.[0-9]+")/$1exact: $2/g' Package.swift
+          counts=$(swift package dump-package | jq -r '.dependencies | "\(map(select(.sourceControl[0].requirement.exact)) | length) \(length)"')
+          read -r pinned total <<<"$counts"
+          echo "$pinned of $total dependencies pinned to their floor"
+          if [ "$total" -eq 0 ] || [ "$pinned" -ne "$total" ]; then
+            echo "::error::Every dependency in Package.swift must be written as from: \"X.Y.Z\""
+            exit 1
+          fi
+          swift package show-dependencies
+          swift build
+          swift test
+
   macos:
     timeout-minutes: 40
     runs-on: xcode-27
