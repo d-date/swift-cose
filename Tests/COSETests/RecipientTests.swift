@@ -783,11 +783,12 @@ import Testing
   private func distribution(
     _ algorithm: COSEAlgorithm,
     _ method: COSEKeyDistribution.Method,
+    keyID: Data? = nil,
     protected: CBORMap = [:],
     unprotected: CBORMap = [:],
     kdfContext: COSEKDFContext = COSEKDFContext()
   ) -> COSEKeyDistribution {
-    COSEKeyDistribution(algorithm: algorithm, method: method, keyID: nil, protected: protected, unprotected: unprotected, kdfContext: kdfContext)
+    COSEKeyDistribution(algorithm: algorithm, method: method, keyID: keyID, protected: protected, unprotected: unprotected, kdfContext: kdfContext)
   }
 
   /// Both calls throw `error`, and no key is asked.
@@ -886,6 +887,30 @@ import Testing
     expect(.invalidFormat("Header -22 must be a byte string or an integer"), [hkdf([-22: "nonce"])])
     expect(.invalidFormat("Header -21 does not match kdfContext"), [hkdf([-21: .bytes(Data([1]))], kdfContext: COSEKDFContext(partyUIdentity: Data([2])))])
     expect(.invalidFormat("kdfContext.partyUNonce must be a byte string or an integer"), [hkdf([:], kdfContext: COSEKDFContext(partyUNonce: "nonce"))])
+  }
+
+  /// A header that the library writes, `alg` and `kid`, and the caller writes again clashes in any
+  /// recipient, and stops the message before the key of an earlier recipient is asked.
+  @Test func aHeaderClashComesBeforeAnyKey() {
+    let first = distribution(.a128KW, .keyWrap(key: spy))
+    let repeats = COSEError.invalidFormat("CBOR: A map repeats a key")
+    let bothBuckets = COSEError.invalidFormat("A header label is in both buckets")
+    let ss = COSEKeyDistribution.Method.keyAgreement(recipientKey: peer, senderKey: spy)
+    expect(repeats, [first, distribution(.a128KW, .keyWrap(key: spy), keyID: Data([1]), unprotected: [4: .bytes(Data([2]))])])
+    expect(repeats, [first, distribution(.a192KW, .keyWrap(key: spy), unprotected: [1: -4])])
+    expect(bothBuckets, [first, distribution(.ecdhESA128KW, .keyAgreement(recipientKey: peer, senderKey: nil), unprotected: [1: -29])])
+    expect(bothBuckets, [distribution(.ecdhSSHKDF256, ss, unprotected: [1: -27])])
+    expect(repeats, [distribution(.ecdhSSHKDF256, ss, keyID: Data([1]), unprotected: [4: .bytes(Data([2]))])])
+    expect(repeats, [distribution(.directHKDFSHA256, .keyDerivation(secret: spy), protected: [1: -10])])
+  }
+
+  /// The recipient key of ECDH is public data too: every one is checked before any key is asked.
+  @Test func anECDHRecipientKeyComesBeforeAnyKey() throws {
+    let privateKey = try COSEKey(P256.Signing.PrivateKey())
+    let recipients = [distribution(.a128KW, .keyWrap(key: spy)), distribution(.ecdhESA128KW, .keyAgreement(recipientKey: privateKey, senderKey: nil))]
+    #expect(throws: COSEError.self) { try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, recipients: recipients) }
+    #expect(throws: COSEError.self) { try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA256, recipients: recipients) }
+    #expect(spy.calls.count == 0)
   }
 
   /// RFC 9052 §3.1: a Partial IV needs the Base IV of the key's context, and a key made for the

@@ -423,13 +423,16 @@ public struct COSEEncrypt: Hashable, Sendable {
   /// ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not of its family,
   /// ``COSEError/invalidFormat(_:)`` for an `ephemeral key` (-1), which only the library writes, a
   /// salt, PartyU or PartyV header of the wrong type or that differs from the recipient's
-  /// `kdfContext`, or an empty salt, and ``COSEError/invalidKey(_:)`` for a `static key` (-2) with
-  /// `d`, or a `senderKey` with ECDH-ES or none with ECDH-SS; then for each recipient
-  /// ``COSEError/invalidKey(_:)`` for an ECDH recipient key with `d` or `key_ops` or a point its
-  /// curve refuses, what the recipient's keys throw, and ``COSEError/invalidKey(_:)`` for a
-  /// key-encryption key of the wrong length or a shared secret that is all zeros or of the wrong
-  /// length; and last what the content key throws, for example ``COSEError/invalidKey(_:)`` for a
-  /// direct key of another length than `algorithm` needs.
+  /// `kdfContext`, an empty salt, or an `alg` or `kid` header that clashes with the one the
+  /// library writes, and ``COSEError/invalidKey(_:)`` for a `static key` (-2) with `d`, or a
+  /// `senderKey` with ECDH-ES or none with ECDH-SS; then for each ECDH recipient
+  /// ``COSEError/invalidKey(_:)`` for a recipient key with `d` or `key_ops` or a point its curve
+  /// refuses, and ``COSEError/unsupportedAlgorithm(_:)`` for one whose `alg` is not the
+  /// recipient's; then for each recipient what its keys throw, and ``COSEError/invalidKey(_:)`` for
+  /// a key-encryption key of the wrong length, an empty direct+HKDF secret, or a shared secret that
+  /// is all zeros or of the wrong length; and last what the content key throws, for example
+  /// ``COSEError/invalidKey(_:)`` for a direct key of another length than `algorithm` needs. No key
+  /// is asked before every recipient's headers and ECDH recipient key have passed.
   public static func encrypt(
     plaintext: Data,
     algorithm: COSEAlgorithm,

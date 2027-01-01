@@ -39,7 +39,8 @@ public enum COSEError: Error, Hashable, Sendable {
   /// `authenticate` with a ``COSEKeyDistribution`` list throw it for an empty list, a direct,
   /// direct+HKDF or direct ECDH recipient that is not the only one, an ephemeral key (-1) the
   /// caller wrote, a key distribution header (-20 to -26) of the wrong type or that disagrees with
-  /// the recipient's `kdfContext`, and an empty `salt`.
+  /// the recipient's `kdfContext`, an empty `salt`, and an `alg` or `kid` header that clashes with
+  /// the one the library writes.
   case invalidFormat(String)
   /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
   /// With `allowedAlgorithms` `nil`, MAC verification leaves out HMAC 256/64 unless the

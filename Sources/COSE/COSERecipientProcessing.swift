@@ -343,7 +343,7 @@ struct RecipientRandomness: Sendable {
 }
 
 /// One recipient that `encrypt(…recipients:)` or `authenticate(…recipients:)` writes, once every
-/// check that public data decides is done; no key has been asked.
+/// check of its headers is done; no key has been asked.
 struct RecipientWriting {
   let distribution: COSEKeyDistribution
   let family: RecipientFamily
@@ -354,8 +354,9 @@ struct RecipientWriting {
   let needsSalt: Bool
 
   /// Checks `distribution`: an algorithm of its family, no `ephemeral key` of the caller's, the
-  /// salt, PartyU and PartyV headers as the receiver reads them and no empty salt, no `static key`
-  /// with `d`, and `senderKey` for ECDH-SS only.
+  /// salt, PartyU and PartyV headers as the receiver reads them and no empty salt, no header of the
+  /// caller's that clashes with `alg` or `kid`, no `static key` with `d`, and `senderKey` for
+  /// ECDH-SS only.
   init(_ distribution: COSEKeyDistribution) throws(COSEError) {
     let algorithm = distribution.algorithm
     guard let family = algorithm.recipientFamily, family.takes(distribution.method) else { throw .unsupportedAlgorithm(algorithm) }
@@ -373,23 +374,32 @@ struct RecipientWriting {
       // RFC 9053 §6.1.2 and §6.3.1, which §6.4.1 extends to ECDH-SS + key wrap.
       needsSalt = (family == .keyDerivation || family.isStatic) && salt == nil && !RecipientReading.isNonEmptyNonce(parties.partyUNonce)
     }
+    self.distribution = distribution
+    self.family = family
+    self.parties = parties
+    self.needsSalt = needsSalt
+    // The ephemeral key and the salt that written() adds cannot clash: the caller has neither.
+    _ = try self.headers(ephemeralKey: nil, randomness: RecipientRandomness(salt: Data()))
     if case .map(let staticKey)? = headers[.staticKey], staticKey[COSEKey.dLabel.cborValue] != nil {
       throw .invalidKey("The static key (-2) carries a d")
     }
     if case .keyAgreement(_, let senderKey) = distribution.method, (senderKey != nil) != family.isStatic {
       throw .invalidKey(family.isStatic ? "\(algorithm) needs senderKey, the sender's static private key" : "\(algorithm) takes no senderKey: its key is ephemeral")
     }
-    self.distribution = distribution
-    self.family = family
-    self.parties = parties
-    self.needsSalt = needsSalt
+  }
+
+  /// The recipient key of ECDH, checked as the receiver checks a peer key; `nil` for the other
+  /// families.
+  func validatedPeer() throws(COSEError) -> COSEKey? {
+    guard case .keyAgreement(let recipientKey, _) = distribution.method else { return nil }
+    return try RecipientKeyAgreement.validatedPeer(recipientKey, algorithm: distribution.algorithm)
   }
 
   /// The recipients of a new message whose layer is under `layerAlgorithm` with a key of
   /// `keyLength` bytes, and that key: the one a lone direct, direct+HKDF or direct ECDH recipient
   /// gives, or else a fresh one that every recipient wraps. `operation` is `encrypt` or
-  /// `MAC create`. The headers of every recipient are checked before any key is asked, and the
-  /// recipient key of ECDH before the key agreement.
+  /// `MAC create`. The headers and the ECDH recipient key of every recipient are checked before
+  /// any key is asked.
   static func seal(
     _ distributions: [COSEKeyDistribution],
     layerAlgorithm: COSEAlgorithm,
@@ -403,27 +413,30 @@ struct RecipientWriting {
       throw .invalidFormat("A recipient of \(alone.algorithm) is the only recipient")
     }
     let writings = try distributions.map(RecipientWriting.init)
+    let peers = try writings.map { (writing) throws(COSEError) in try writing.validatedPeer() }
     let contentKey = writings[0].family.wrapsKey ? randomness.contentKey ?? SymmetricKey(size: SymmetricKeySize(bitCount: 8 * keyLength)) : nil
-    let written = try writings.map { (writing) throws(COSEError) in
-      try writing.written(layerAlgorithm: layerAlgorithm, keyLength: keyLength, operation: operation, contentKey: contentKey, randomness: randomness)
+    let written = try zip(writings, peers).map { (writing, peer) throws(COSEError) in
+      try writing.written(layerAlgorithm: layerAlgorithm, keyLength: keyLength, operation: operation, contentKey: contentKey, peer: peer, randomness: randomness)
     }
     return (written[0].key, written.map(\.recipient))
   }
 
   /// The recipient, and the key it carries: the one a direct family gives, or `contentKey`, which
-  /// the other families wrap.
+  /// the other families wrap. `peer` is what ``validatedPeer()`` returned.
   private func written(
     layerAlgorithm: COSEAlgorithm,
     keyLength: Int,
     operation: COSEKeyOperation,
     contentKey: SymmetricKey?,
+    peer: COSEKey?,
     randomness: RecipientRandomness
   ) throws(COSEError) -> (key: SymmetricKey, recipient: COSERecipient) {
     let algorithm = distribution.algorithm
     var ephemeralKey: COSEKey?
     var sharedSecret: SymmetricKey?
-    if case .keyAgreement(let recipientKey, let senderKey) = distribution.method {
-      let peer = try RecipientKeyAgreement.validatedPeer(recipientKey, algorithm: algorithm)
+    if case .keyAgreement(_, let senderKey) = distribution.method {
+      // validatedPeer() gives a key agreement recipient its peer.
+      let peer = peer!
       if let senderKey {
         sharedSecret = try RecipientKeyAgreement.sharedSecret(of: senderKey, with: peer, algorithm: algorithm)
       } else {
