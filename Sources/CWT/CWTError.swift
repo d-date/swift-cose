@@ -15,19 +15,23 @@ public enum CWTError: Error, Hashable, Sendable {
   /// ``CWTClaims/set(_:for:)`` for a registered claim of the wrong type, by
   /// ``CWT/verifiedContent(using:options:)``, ``CWT/validatedClaims(using:options:at:leeway:)`` and
   /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the verified payload
-  /// is not a valid Claims Set or nested CWT, by `validatedClaims` for a nested CWT, and by
+  /// or decrypted plaintext is not a valid Claims Set or nested CWT, or a
+  /// ``CWT/Verifier/layers(_:)`` verifier is empty or has more verifiers than the token has
+  /// layers, by `validatedClaims` for a nested CWT, and by
   /// ``CWTClaims/validateTime(at:leeway:)`` and `validatedClaims` for a time or `iat` that is not
   /// finite, or a leeway that is not finite or is negative.
   case invalidFormat(String)
-  /// The COSE layer failed: a malformed message or header, or a signature or MAC that does not match.
+  /// The COSE layer failed: a malformed message or header, a signature or MAC that does not
+  /// match, or a ciphertext that does not decrypt.
   ///
   /// Thrown by the ``CWT`` readers for a malformed COSE message, by the ``CWTContent`` reader for
   /// a malformed nested one, by ``CWT/verifiedContent(using:options:)``,
   /// ``CWT/validatedClaims(using:options:at:leeway:)`` and
-  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the COSE check fails,
-  /// the message is encrypted, the verifier does not fit its kind or the verified payload is a
-  /// malformed nested message, and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)`` and
-  /// ``CWT/authenticated(_:algorithm:protected:unprotected:externalAAD:detach:using:)``.
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the COSE check or the
+  /// decryption fails, the verifier does not fit its kind or the verified payload is a malformed
+  /// nested message, and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)``,
+  /// ``CWT/authenticated(_:algorithm:protected:unprotected:externalAAD:detach:using:)`` and the
+  /// `encrypted` builders.
   case cose(COSEError)
   /// `exp` is not in the future of the time given to the check.
   ///

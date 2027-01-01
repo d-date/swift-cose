@@ -21,11 +21,10 @@ public enum CWT: Hashable, Sendable {
   case mac0(COSEMac0)
   /// A CWT MACed, with recipients that identify or carry the key.
   case mac(COSEMac)
-  /// An encrypted CWT. Decrypt it with `COSEEncrypt0.decrypt`, then read the plaintext with
-  /// ``CWTContent/init(plaintext:options:)``.
+  /// An encrypted CWT, checked with ``Verifier/decryption(_:)``.
   case encrypt0(COSEEncrypt0)
-  /// An encrypted CWT with recipients. Decrypt it with `COSEEncrypt.decrypt`, which takes direct
-  /// recipients only, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
+  /// An encrypted CWT with recipients, checked with ``Verifier/decryption(_:)``, which takes
+  /// direct recipients only.
   case encrypt(COSEEncrypt)
 
   /// The COSE message type of a CWT, which an untagged one cannot tell by itself.
@@ -178,14 +177,34 @@ public enum CWT: Hashable, Sendable {
     case signature(any COSEVerifier)
     /// For COSE_Mac0 and COSE_Mac, with a key the caller already holds.
     case authentication(any COSEAuthenticator)
+    /// For COSE_Encrypt0 and COSE_Encrypt, with the content key the caller already holds. The
+    /// content is read once its tag verifies, and every recipient of a COSE_Encrypt must be
+    /// direct (see `COSEEncrypt.decrypt`).
+    case decryption(any COSEContentKey)
+    /// For a nested CWT (RFC 8392 §7.2, step 6): one verifier for each layer, outermost first.
+    ///
+    /// The token must have a layer for every verifier. Content that is a Claims Set before the
+    /// last verifier is refused, so a token without the layer a verifier expects, such as an
+    /// encrypted Claims Set where an encrypted and signed one is expected, does not pass. A CWT
+    /// nested past the last verifier comes back from ``CWT/verifiedContent(using:options:)`` as
+    /// ``CWTContent/nested(_:)``, and `validatedClaims` refuses it.
+    ///
+    /// Every layer is checked with the same options, except that `detachedPayload` is for the
+    /// outermost layer only. So `allowedAlgorithms` must hold the `alg` of every layer, and
+    /// `externalAAD`, `requireProtectedAlgorithm`, `understoodCriticalLabels`, `signatureIndex`
+    /// and `decodingOptions` apply to every layer. When a layer needs other options, check one
+    /// layer at a time with ``CWT/verifiedContent(using:options:)``.
+    case layers([Verifier])
   }
 
   /// How ``verifiedContent(using:options:)`` and ``validatedClaims(using:options:at:leeway:)`` run the
   /// COSE check.
   public struct VerificationOptions: Sendable {
-    /// The externally supplied data that the signature or MAC covers; empty by default.
+    /// The externally supplied data that the signature, MAC or encryption tag covers; empty by
+    /// default.
     public var externalAAD: Data
-    /// The payload of a message that does not carry it; `nil` by default.
+    /// The payload of a message that does not carry it, or for an encrypted message the
+    /// ciphertext; `nil` by default.
     public var detachedPayload: Data?
     /// Whether `alg` must be in the protected header; `true` by default.
     public var requireProtectedAlgorithm: Bool
@@ -197,7 +216,7 @@ public enum CWT: Hashable, Sendable {
     public var understoodCriticalLabels: Set<COSELabel>
     /// Which signature of a COSE_Sign the verifier checks; 0 by default.
     public var signatureIndex: Int
-    /// How the payload, and a nested CWT in it, are decoded.
+    /// How the payload or plaintext, and a nested CWT in it, are decoded.
     public var decodingOptions: CBORDecodingOptions
 
     /// Options with the given values; each default is the one its property names.
@@ -220,15 +239,41 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// Runs the COSE check and reads what the message carries (RFC 8392 §7.2, steps 4 to 7).
-  /// A nested CWT comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key.
-  /// An encrypted message is refused: decrypt it, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
+  /// Runs the COSE check and reads what the message carries (RFC 8392 §7.2, steps 4 to 7): the
+  /// payload of a signed or MACed message, or the plaintext of an encrypted one. A nested CWT
+  /// comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key, unless a
+  /// ``Verifier/layers(_:)`` verifier checks it.
   ///
-  /// Throws ``CWTError/cose(_:)`` when the COSE check fails, the message is encrypted or the
-  /// verifier does not fit its kind (``Verifier/signature(_:)`` for COSE_Sign1 and COSE_Sign,
-  /// ``Verifier/authentication(_:)`` for COSE_Mac0 and COSE_Mac), and as
-  /// ``CWTContent/init(plaintext:options:)`` does for the verified payload.
+  /// Throws ``CWTError/cose(_:)`` when the COSE check fails or the verifier does not fit its kind
+  /// (``Verifier/signature(_:)`` for COSE_Sign1 and COSE_Sign, ``Verifier/authentication(_:)``
+  /// for COSE_Mac0 and COSE_Mac, ``Verifier/decryption(_:)`` for COSE_Encrypt0 and COSE_Encrypt);
+  /// then as ``CWTContent/init(plaintext:options:)`` does for a verified payload, and
+  /// ``CWTError/invalidFormat(_:)``, with nothing of the plaintext in its message, for a decrypted
+  /// plaintext that is not a Claims Set or a CWT. ``Verifier/layers(_:)`` throws
+  /// ``CWTError/invalidFormat(_:)`` for an empty list, then what each layer's check throws, and
+  /// ``CWTError/invalidFormat(_:)`` for a Claims Set before the last verifier.
   public func verifiedContent(using verifier: Verifier, options: VerificationOptions = VerificationOptions()) throws(CWTError) -> CWTContent {
+    switch verifier {
+    case .layers(let verifiers):
+      guard let outermost = verifiers.first else { throw .invalidFormat("Verifier.layers needs a verifier for each layer") }
+      var content = try verifiedContent(using: outermost, options: options)
+      var inner = options
+      inner.detachedPayload = nil
+      for verifier in verifiers.dropFirst() {
+        guard case .nested(let token) = content else { throw .invalidFormat("The token has fewer layers than verifiers") }
+        content = try token.verifiedContent(using: verifier, options: inner)
+      }
+      return content
+    case .decryption(let key):
+      let plaintext = try decrypted(using: key, options: options)
+      do {
+        return try CWTContent(plaintext: plaintext, options: options.decodingOptions)
+      } catch {
+        throw .invalidFormat("The plaintext is not a Claims Set or a CWT")
+      }
+    case .signature, .authentication:
+      break
+    }
     let carried: Data?
     do {
       switch (self, verifier) {
@@ -273,8 +318,6 @@ public enum CWT: Hashable, Sendable {
           understoodCriticalLabels: options.understoodCriticalLabels
         )
         carried = message.payload
-      case (.encrypt0, _), (.encrypt, _):
-        throw COSEError.invalidFormat("An encrypted CWT has to be decrypted by the caller first")
       default:
         throw COSEError.invalidFormat("The verifier does not fit a \(kind) message")
       }
@@ -287,8 +330,38 @@ public enum CWT: Hashable, Sendable {
     return try CWTContent(plaintext: plaintext, options: options.decodingOptions)
   }
 
+  private func decrypted(using key: any COSEContentKey, options: VerificationOptions) throws(CWTError) -> Data {
+    do throws(COSEError) {
+      switch self {
+      case .encrypt0(let message):
+        return try message.decrypt(
+          using: key,
+          externalAAD: options.externalAAD,
+          detachedCiphertext: options.detachedPayload,
+          requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
+          understoodCriticalLabels: options.understoodCriticalLabels
+        )
+      case .encrypt(let message):
+        return try message.decrypt(
+          using: key,
+          externalAAD: options.externalAAD,
+          detachedCiphertext: options.detachedPayload,
+          requireProtectedAlgorithm: options.requireProtectedAlgorithm,
+          allowedAlgorithms: options.allowedAlgorithms,
+          understoodCriticalLabels: options.understoodCriticalLabels
+        )
+      case .sign1, .sign, .mac0, .mac:
+        throw COSEError.invalidFormat("The verifier does not fit a \(kind) message")
+      }
+    } catch {
+      throw .cose(error)
+    }
+  }
+
   /// Checks the message, then `exp` and `nbf` against `now` (see ``CWTClaims/validateTime(at:leeway:)``).
-  /// A nested CWT is refused here; unwrap it with ``verifiedContent(using:options:)`` and check the inner one.
+  /// A nested CWT is refused here; check it with a ``Verifier/layers(_:)`` verifier, or unwrap it
+  /// with ``verifiedContent(using:options:)`` and check the inner one.
   ///
   /// Throws as ``verifiedContent(using:options:)`` and ``CWTClaims/validateTime(at:leeway:)`` do, and
   /// ``CWTError/invalidFormat(_:)`` for a nested CWT.
@@ -308,7 +381,8 @@ public enum CWT: Hashable, Sendable {
   /// Checks as ``validatedClaims(using:options:at:leeway:)`` does, then that `iss` is `issuer`
   /// and that `aud` is `audience` or holds it (see ``CWTClaims/validateIssuer(_:)`` and
   /// ``CWTClaims/validateAudience(_:)``). The claims are read only once the signature or MAC has
-  /// verified, so a forged token fails the COSE check whatever it claims. Returns the claims.
+  /// verified or the plaintext has decrypted, so a forged token fails the COSE check whatever it
+  /// claims. Returns the claims.
   ///
   /// It takes one issuer, since a key trusted for several would let each issue tokens in the
   /// others' names, and one audience, since the caller is the one principal that has to find
@@ -380,6 +454,71 @@ public enum CWT: Hashable, Sendable {
           unprotected: unprotected,
           externalAAD: externalAAD,
           detach: detach,
+          using: key
+        )
+      )
+    } catch {
+      throw .cose(error)
+    }
+  }
+
+  /// A COSE_Encrypt0 of `content` under `algorithm` (RFC 8392 §7.1, step 4). A nested CWT goes in
+  /// as the tagged COSE message. The other parameters are those of `COSEEncrypt0.encrypt`, with
+  /// `alg` always protected and by default a fresh random IV. Keep that default unless the
+  /// protocol makes sure a key never sees a nonce twice (see `COSENonce`). There is no `detach`,
+  /// since the ciphertext exists only in the result. Throws ``CWTError/cose(_:)`` for what that
+  /// method throws.
+  public static func encrypted(
+    _ content: CWTContent,
+    algorithm: COSEAlgorithm,
+    protected: CBORMap = CBORMap(),
+    unprotected: CBORMap = CBORMap(),
+    externalAAD: Data = Data(),
+    nonce: COSENonce = .random,
+    using key: some COSEContentKey
+  ) throws(CWTError) -> CWT {
+    do {
+      return .encrypt0(
+        try COSEEncrypt0.encrypt(
+          plaintext: content.encoded,
+          algorithm: algorithm,
+          protected: protected,
+          unprotected: unprotected,
+          externalAAD: externalAAD,
+          nonce: nonce,
+          using: key
+        )
+      )
+    } catch {
+      throw .cose(error)
+    }
+  }
+
+  /// A COSE_Encrypt of `content` under `algorithm` with one direct recipient,
+  /// `[h'', {1: -6, 4: recipientKeyID}, h'']`, where `kid` is left out when `recipientKeyID` is
+  /// `nil` (RFC 9052 §8.5.1). `key` is the key the sender and the recipient already share. The
+  /// other parameters work as in ``encrypted(_:algorithm:protected:unprotected:externalAAD:nonce:using:)``.
+  /// Throws ``CWTError/cose(_:)`` for what `COSEEncrypt.encrypt` throws.
+  public static func encrypted(
+    _ content: CWTContent,
+    algorithm: COSEAlgorithm,
+    protected: CBORMap = CBORMap(),
+    unprotected: CBORMap = CBORMap(),
+    recipientKeyID: Data?,
+    externalAAD: Data = Data(),
+    nonce: COSENonce = .random,
+    using key: some COSEContentKey
+  ) throws(CWTError) -> CWT {
+    do {
+      return .encrypt(
+        try COSEEncrypt.encrypt(
+          plaintext: content.encoded,
+          algorithm: algorithm,
+          protected: protected,
+          unprotected: unprotected,
+          keyID: recipientKeyID,
+          externalAAD: externalAAD,
+          nonce: nonce,
           using: key
         )
       )

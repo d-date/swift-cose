@@ -79,6 +79,7 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
       using: .authentication(Keys.authenticator),
       options: .init(detachedPayload: message.payload == nil ? Data() : nil, requireProtectedAlgorithm: false, allowedAlgorithms: Keys.macAlgorithms)
     )
+    _ = try? message.verifiedContent(using: .decryption(Keys.contentKey), options: .init(requireProtectedAlgorithm: false))
   }
   if let key = try? COSEKey(decoding: bytes) {
     _ = try? key.p256PublicKey()
