@@ -7,8 +7,12 @@ import CBOR
 #endif
 
 /// COSE_recipient (RFC 9052 §5.1), `[protected, unprotected, ciphertext, ? [+ COSE_recipient]]`.
-/// `decrypt` of ``COSEEncrypt`` takes direct recipients (RFC 9053 §6.1.1). No other key
-/// management algorithm is implemented.
+///
+/// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+/// and ``COSEMac/verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+/// check one recipient's headers and shape for its algorithm (RFC 9053 §6) before they ask the
+/// key for anything. Direct (-6) recovers the key; direct+HKDF, AES key wrap and ECDH recipients
+/// pass the same checks and then throw ``COSEError/unsupportedAlgorithm(_:)``.
 public struct COSERecipient: Hashable, Sendable {
   /// The recipient's headers, where its key management `alg` and `kid` sit.
   public let headers: COSEHeaders
@@ -169,8 +173,9 @@ public struct COSEMac0: Hashable, Sendable {
 /// COSE_Mac (RFC 9052 §6.1), `[protected, unprotected, payload, tag, [+ COSE_recipient]]`.
 ///
 /// ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// checks the tag against a key the caller already holds, as with direct keys;
-/// recovering that key from the recipients is the caller's job.
+/// checks the tag against a key the caller already holds, as with direct keys.
+/// ``verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+/// recovers the MAC key from one recipient first (see ``COSERecipient``).
 public struct COSEMac: Hashable, Sendable {
   /// The CBOR tag of COSE_Mac (RFC 9052 §2).
   public static let tag: UInt64 = 97

@@ -155,8 +155,9 @@ public struct COSEEncrypt0: Hashable, Sendable {
 /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``
 /// and ``decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
 /// take the algorithms of ``COSEEncrypt0`` with direct recipients only (RFC 9053 §6.1.1): the
-/// key the sender and the recipient already share is the content key. Key wrap, key agreement
-/// and direct key with a KDF are not implemented.
+/// key the sender and the recipient already share is the content key.
+/// ``decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+/// recovers the content key from one recipient first (see ``COSERecipient``).
 public struct COSEEncrypt: Hashable, Sendable {
   /// The CBOR tag of COSE_Encrypt (RFC 9052 §2).
   public static let tag: UInt64 = 96

@@ -26,10 +26,25 @@ public enum COSEError: Error, Hashable, Sendable {
   /// ``COSECountersignable`` calls for a countersignature header they refuse, an index with no
   /// countersignature, content that ``COSECountersignable/countersignedContent(detachedPayload:)``
   /// refuses, or a countersignature `alg` that is missing or not protected.
+  ///
+  /// `decrypt(recipientAt:)` and `verify(recipientAt:)` throw it for an index with no recipient, a
+  /// recipient with no `alg`, and a recipient its algorithm does not allow: a direct (-6)
+  /// recipient beside one that is not direct, a direct+HKDF or direct ECDH recipient that is not
+  /// the only one, a direct or key wrap recipient with a protected header (`h'A0'` included), a
+  /// ciphertext that is not empty for direct, direct+HKDF and direct ECDH or not 8 bytes longer
+  /// than the content or MAC key for key wrap, recipients of its own where the algorithm has none,
+  /// a key distribution header (-1, -20 to -26) of the wrong type, a `kdfContext` that disagrees
+  /// with those headers, neither a salt nor a PartyU nonce for direct+HKDF and ECDH-SS + HKDF (an
+  /// empty byte string counts as none), and no ephemeral key for ECDH-ES. `encrypt` and
+  /// `authenticate` with a ``COSEKeyDistribution`` list throw it for an empty list, a direct,
+  /// direct+HKDF or direct ECDH recipient that is not the only one, an ephemeral key (-1) the
+  /// caller wrote, and an empty `salt`.
   case invalidFormat(String)
   /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
   /// With `allowedAlgorithms` `nil`, MAC verification leaves out HMAC 256/64 unless the
-  /// authenticator comes from a ``COSEKey`` whose `alg` is HMAC 256/64.
+  /// authenticator comes from a ``COSEKey`` whose `alg` is HMAC 256/64, and `verify(recipientAt:)`
+  /// of ``COSEMac`` leaves out HMAC 256/64 and ECDH-ES: anyone with the recipient's public key can
+  /// derive an ECDH-ES MAC key.
   ///
   /// Thrown by `verify`, `verifySignature(at:)`, `authenticate`, `encrypt`, `decrypt`,
   /// `verifyCountersignature`, `verifyAbbreviatedCountersignature` and `verifyV1Countersignature`
@@ -40,12 +55,25 @@ public enum COSEError: Error, Hashable, Sendable {
   /// ``COSEKey/signer()`` and ``COSEKey/verifier()`` for an AKP `alg` other than ML-DSA-65 and
   /// ML-DSA-87 or an algorithm this platform lacks, and by ``COSEAlgorithm/digest(of:)`` for an
   /// algorithm that is not a hash.
+  ///
+  /// `decrypt(recipientAt:)` and `verify(recipientAt:)` throw it for a body `alg` that is not one
+  /// of their AEAD or HMAC algorithms, before any recipient is read, and for a recipient `alg`
+  /// that is not a key distribution algorithm of RFC 9053 §6, that `allowedAlgorithms` leaves out
+  /// (the set holds the body's and the recipient's `alg` alike), or that is not ECDH-SS when
+  /// `senderKey` is passed, or for a peer key whose `alg` names another algorithm. A
+  /// ``COSERecipientKey`` throws it for an algorithm it refuses: a `SymmetricKey` refuses key
+  /// agreement, and a key from ``COSEKey/recipientKey()`` refuses an algorithm other than its
+  /// `alg`. `encrypt` and `authenticate` with a ``COSEKeyDistribution`` list throw it for a
+  /// recipient whose algorithm is not of its family.
   case unsupportedAlgorithm(COSEAlgorithm)
   /// The signature or MAC tag does not match the message.
   ///
   /// Thrown by `verify` and `verifySignature(at:)` of ``COSESign1``, ``COSESign``, ``COSEMac0``
   /// and ``COSEMac``, and by `verifyCountersignature`, `verifyAbbreviatedCountersignature` and
   /// `verifyV1Countersignature`, once the headers and `alg` have passed their checks.
+  ///
+  /// `verify(recipientAt:)` of ``COSEMac`` throws it both for a key wrap recipient that does not
+  /// unwrap and for a tag that does not match, so that the two cannot be told apart.
   case verificationFailed
   /// A key or key parameter cannot be used for the requested operation.
   ///
@@ -56,12 +84,25 @@ public enum COSEError: Error, Hashable, Sendable {
   /// algorithm needs, by `encrypt` and `decrypt` for a content key of the wrong size or a Partial
   /// IV whose key has no Base IV of the nonce length, and by `sign`, `countersigned` and
   /// `countersignedAbbreviated` when the key fails to sign.
+  ///
+  /// ``COSEKey/recipientKey()`` throws it for a `kty`, `crv` or `alg` that does not fit and for a
+  /// key wrap key of the wrong length, and the key it returns throws it when its `key_ops` forbids
+  /// the operation. `decrypt(recipientAt:)` and `verify(recipientAt:)` throw it for an ECDH-SS
+  /// recipient without `senderKey`; a peer key (the ephemeral key or `senderKey`) with `d` or
+  /// `key_ops`, a point off its curve, coordinates of the wrong length or another curve than the
+  /// recipient key; a shared secret that is all zero or of the wrong length; and a Partial IV,
+  /// since a key from a recipient has no Base IV. `encrypt` and `authenticate` with a
+  /// ``COSEKeyDistribution`` list throw it for a `senderKey` with ECDH-ES or none with ECDH-SS, a
+  /// static key (-2) with `d`, a recipient key with `d` or `key_ops`, and a `.partialIV` nonce.
+  /// Each of these throws it when swift-crypto fails.
   case invalidKey(String)
   /// A critical header parameter (RFC 9052 §3.1) that the caller did not say it understands.
   ///
   /// Thrown by `verify`, `verifySignature(at:)`, `decrypt`, `verifyCountersignature`,
   /// `verifyAbbreviatedCountersignature`, `verifyV1Countersignature` and
-  /// ``COSEHeaders/requireUnderstood(_:)``.
+  /// ``COSEHeaders/requireUnderstood(_:)``, and by `decrypt(recipientAt:)` and
+  /// `verify(recipientAt:)` for the body's `crit` and for the chosen recipient's, where the labels
+  /// its algorithm reads count as understood.
   case criticalHeaderNotUnderstood(COSELabel)
   /// The ciphertext does not decrypt: its tag does not verify under the key, nonce and
   /// additional authenticated data. It says no more, so that it cannot tell an attacker which
@@ -70,6 +111,8 @@ public enum COSEError: Error, Hashable, Sendable {
   /// Thrown by `decrypt` of ``COSEEncrypt0`` and ``COSEEncrypt`` once the headers, `alg`,
   /// recipients and nonce have passed their checks, and by
   /// ``COSEContentKey/decryptContent(_:algorithm:nonce:additionalAuthenticatedData:)``.
+  /// `decrypt(recipientAt:)` throws it both for a key wrap recipient that does not unwrap and
+  /// for a ciphertext that does not decrypt, so that the two cannot be told apart.
   case decryptionFailed
 }
 
