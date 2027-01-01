@@ -104,8 +104,8 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     }
   }
 
-  // Exit tests are not available on iOS, tvOS, watchOS, visionOS and WASI.
-  #if os(macOS) || os(Linux) || os(Windows)
+  // Exit tests are not available on iOS, tvOS, watchOS, visionOS, WASI and Android.
+  #if os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows)
     @Test(arguments: [Double.nan, .infinity, -.infinity])
     func typedDateSettersStopTheProgramOnANonFiniteDate(seconds: Double) async {
       await #expect(processExitsWith: .failure) { [seconds] in
