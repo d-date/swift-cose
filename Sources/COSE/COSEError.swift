@@ -33,8 +33,9 @@ public enum COSEError: Error, Hashable, Sendable {
   /// algorithm counts, unless it is an EC2 or OKP `alg` that does not fit the key, which
   /// ``COSEKey/verifier()`` refuses with ``invalidKey(_:)``), by `encrypt` and `decrypt` for an
   /// `alg` that is not one of their AEAD algorithms or a recipient that is not direct, by
-  /// ``COSEKey/signer()`` and ``COSEKey/verifier()`` for an algorithm this platform lacks, and by
-  /// ``COSEAlgorithm/digest(of:)`` for an algorithm that is not a hash.
+  /// ``COSEKey/signer()`` and ``COSEKey/verifier()`` for an AKP `alg` other than ML-DSA-65 and
+  /// ML-DSA-87 or an algorithm this platform lacks, and by ``COSEAlgorithm/digest(of:)`` for an
+  /// algorithm that is not a hash.
   case unsupportedAlgorithm(COSEAlgorithm)
   /// The signature or MAC tag does not match the message.
   ///
