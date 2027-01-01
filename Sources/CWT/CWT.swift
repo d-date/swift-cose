@@ -311,8 +311,8 @@ public enum CWT: Hashable, Sendable {
   /// It takes one issuer, since a key trusted for several would let each issue tokens in the
   /// others' names, and one audience, since the caller is the one principal that has to find
   /// itself in `aud` (RFC 7519 §4.1.3). A recipient known by several names calls
-  /// ``validatedClaims(using:options:at:leeway:)``, then ``CWTClaims/validateIssuer(_:)`` and
-  /// ``CWTClaims/validateAudience(_:)`` for each name.
+  /// ``validatedClaims(using:options:at:leeway:)`` and ``CWTClaims/validateIssuer(_:)`` once,
+  /// then accepts the token when ``CWTClaims/validateAudience(_:)`` passes for any one of its names.
   ///
   /// Throws as ``validatedClaims(using:options:at:leeway:)`` does, then
   /// ``CWTError/issuerMismatch``, then ``CWTError/audienceMismatch``.
