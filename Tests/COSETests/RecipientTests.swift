@@ -126,6 +126,13 @@ import Testing
     #expect(try secret(key([.unwrapKey]), .a256KW, .unwrapKey) == bytes)
     #expect(throws: COSEError.invalidKey("key_ops does not allow 6")) { try secret(key([.wrapKey]), .a256KW, .unwrapKey) }
     #expect(try secret(key([.encrypt]), .a256KW, .wrapKey) == bytes)
+    #expect(try secret(key([.wrapKey]), .a256KW, .wrapKey) == bytes)
+    for operations: [COSEKeyOperation] in [[.unwrapKey], [.decrypt], [.sign, .deriveKey]] {
+      #expect(throws: COSEError.invalidKey("key_ops does not allow 5")) { try secret(key(operations), .a256KW, .wrapKey) }
+    }
+    for operations: [COSEKeyOperation] in [[.encrypt], [.wrapKey, .encrypt]] {
+      #expect(throws: COSEError.invalidKey("key_ops does not allow 6")) { try secret(key(operations), .a256KW, .unwrapKey) }
+    }
     #expect(throws: COSEError.invalidKey("key_ops does not allow 4")) { try secret(key([.unwrapKey]), .a256GCM, .decrypt) }
     #expect(throws: COSEError.invalidKey("key_ops does not allow 10")) { try secret(key([.macCreate]), .hmacSHA256, .macVerify) }
     #expect(try secret(key([.macVerify]), .hmacSHA256, .macVerify) == bytes)
@@ -273,6 +280,17 @@ import Testing
     try expect(nil, [recipient([:], protected: [1: -10, 2: [-20], -20: .bytes(Data([1]))])])
     try expect(.criticalHeaderNotUnderstood(-1), [recipient(salt, protected: [1: -10, 2: [-1], -1: 0])])
     try expect(.criticalHeaderNotUnderstood(99), [recipient([:], protected: [1: -6, 2: [99], 99: 0])])
+    // The static key and its id are the caller's to read, so the caller says it understands them.
+    let sender = try COSEKey(P256.Signing.PrivateKey().publicKey)
+    for (label, value) in [(COSELabel.staticKey, sender.cborValue), (.staticKeyID, .bytes(Data([1])))] {
+      let ss = try recipient([:], protected: [1: -27, 2: [label.cborValue], label.cborValue: value])
+      try expect(.criticalHeaderNotUnderstood(label), [ss])
+      try expect(.invalidFormat("ECDH-SS + HKDF-256 needs a salt or a PartyU nonce"), [ss], understood: [label])
+    }
+    // A recipient does not inherit the content's IV and Partial IV.
+    for label in [COSELabel.iv, .partialIV] {
+      try expect(.criticalHeaderNotUnderstood(label), [recipient(salt, protected: [1: -10, 2: [label.cborValue], label.cborValue: .bytes(Data(count: 12))])])
+    }
   }
 
   /// Direct is then the only mode (RFC 9052 §8.5.1), and a direct recipient has an empty
@@ -314,10 +332,12 @@ import Testing
     let allowed: Set<COSEAlgorithm> = [.directHKDFSHA256, .ecdhESHKDF256, .ecdhSSHKDF512, .a128KW]
     try expect(nil, [recipient(salt, protected: [1: -10])])
     try expect(nil, [recipient([1: -10, -20: .bytes(Data([1]))])])
-    let alone = COSEError.invalidFormat("A recipient of direct+HKDF-SHA-256 is the only recipient")
-    try expect(alone, [recipient(salt, protected: [1: -10]), recipient(salt, protected: [1: -10])])
-    try expect(alone, [recipient(salt, protected: [1: -10]), keyWrap], allowed: allowed)
-    try expect(.invalidFormat("A recipient of ECDH-ES + HKDF-256 is the only recipient"), [recipient([-1: ephemeral], protected: [1: -25]), keyWrap], allowed: allowed)
+    try expect(.invalidFormat("A recipient of direct+HKDF-SHA-256 is the only recipient"), [recipient(salt, protected: [1: -10]), recipient(salt, protected: [1: -10])])
+    for algorithm: COSEAlgorithm in [.directHKDFSHA256, .directHKDFSHA512, .ecdhESHKDF256, .ecdhESHKDF512, .ecdhSSHKDF256, .ecdhSSHKDF512] {
+      let headers: CBORMap = algorithm.recipientFamily!.isEphemeral ? [-1: ephemeral] : salt
+      let alone = COSEError.invalidFormat("A recipient of \(algorithm) is the only recipient")
+      try expect(alone, [recipient(headers, protected: [1: algorithm.cborValue]), keyWrap], allowed: [algorithm, .a128KW])
+    }
     for (algorithm, unprotected) in [(COSEAlgorithm.directHKDFSHA256, salt), (.ecdhESHKDF256, [-1: ephemeral]), (.ecdhSSHKDF512, salt)] {
       let shape = COSEError.invalidFormat("A recipient of \(algorithm) has an empty ciphertext and no recipients")
       let protected: CBORMap = [1: algorithm.cborValue]
@@ -410,6 +430,44 @@ import Testing
     #expect(spy.calls.count == 0)
   }
 
+  /// In a COSE_Mac every ECDH-ES algorithm is refused unless `allowedAlgorithms` names it, before
+  /// its headers are read: the recipient here has no ephemeral key.
+  @Test func everyEphemeralRecipientIsGatedInAMac() throws {
+    let spy = CountingRecipientKey(secret: key)
+    for algorithm: COSEAlgorithm in [.ecdhESHKDF256, .ecdhESHKDF512, .ecdhESA128KW, .ecdhESA192KW, .ecdhESA256KW] {
+      let es = try recipient([:], protected: [1: algorithm.cborValue], ciphertext: algorithm.recipientFamily!.wrapsKey ? Data(count: 40) : Data())
+      let authenticated = try COSEMac(headers: COSEHeaders(protected: [1: 5]), payload: Data(), authenticationTag: Data(count: 32), recipients: [es])
+      #expect(throws: COSEError.unsupportedAlgorithm(algorithm)) { try authenticated.verify(recipientAt: 0, using: spy) }
+      #expect(throws: COSEError.invalidFormat("\(algorithm) needs an ephemeral key")) {
+        try authenticated.verify(recipientAt: 0, using: spy, allowedAlgorithms: [.hmacSHA256, algorithm])
+      }
+    }
+    #expect(spy.calls.count == 0)
+  }
+
+  /// The `static key` header is never the sender's key that ECDH-SS trusts: only `senderKey` is.
+  @Test func theStaticKeyHeaderIsNotTrusted() throws {
+    let attacker = try COSEKey(P256.Signing.PrivateKey().publicKey).cborValue
+    try expect(.invalidKey("ECDH-SS + HKDF-256 needs the sender's static key as senderKey"), [recipient([-2: attacker, -20: .bytes(Data([1]))], protected: [1: -27])])
+    try expect(.invalidKey("ECDH-SS + A128KW needs the sender's static key as senderKey"), [recipient([-2: attacker], protected: [1: -32], ciphertext: Data(count: 40))])
+  }
+
+  /// A key wrap recipient wraps a key as long as the content or MAC `alg` takes, 8 bytes longer.
+  @Test func theWrappedKeyLengthFollowsTheBodyAlgorithm() throws {
+    let spy = CountingRecipientKey(secret: key)
+    let keyWrap = try recipient([1: -3], ciphertext: Data(count: 40))
+    for (algorithm, length) in [(COSEAlgorithm.a128GCM, 16), (.a192GCM, 24)] {
+      let headers = try COSEHeaders(protected: [1: algorithm.cborValue], unprotected: [5: .bytes(Data(count: 12))])
+      let encrypted = try COSEEncrypt(headers: headers, ciphertext: Data(count: 36), recipients: [keyWrap])
+      #expect(throws: COSEError.invalidFormat("A recipient of A128KW wraps a key of \(length) bytes in \(length + 8)")) { try encrypted.decrypt(recipientAt: 0, using: spy) }
+    }
+    for (algorithm, length) in [(COSEAlgorithm.hmacSHA384, 48), (.hmacSHA512, 64)] {
+      let authenticated = try COSEMac(headers: COSEHeaders(protected: [1: algorithm.cborValue]), payload: Data(), authenticationTag: Data(count: length), recipients: [keyWrap])
+      #expect(throws: COSEError.invalidFormat("A recipient of A128KW wraps a key of \(length) bytes in \(length + 8)")) { try authenticated.verify(recipientAt: 0, using: spy) }
+    }
+    #expect(spy.calls.count == 0)
+  }
+
   /// The recipient is judged before the nonce, as in 1.1, so a well-formed key wrap
   /// recipient on a message with an 11-byte IV stops at the IV without asking the key, while
   /// `decrypt(using:)` still stops at the recipient.
@@ -418,6 +476,15 @@ import Testing
     let headers = try COSEHeaders(protected: [1: 3], unprotected: [5: .bytes(Data(count: 11))])
     let message = try COSEEncrypt(headers: headers, ciphertext: Data(count: 36), recipients: [keyWrap])
     #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) { try message.decrypt(using: key) }
+    // So is a detached ciphertext that is missing, or given for a message that carries its own.
+    let spy = CountingRecipientKey(secret: key)
+    let detached = try COSEEncrypt(headers: COSEHeaders(protected: [1: 3], unprotected: [5: .bytes(Data(count: 12))]), ciphertext: nil, recipients: [keyWrap])
+    let carried = try COSEEncrypt(headers: detached.headers, ciphertext: Data(count: 36), recipients: [keyWrap])
+    #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) { try detached.decrypt(using: key) }
+    #expect(throws: COSEError.unsupportedAlgorithm(.a128KW)) { try carried.decrypt(using: key, detachedCiphertext: Data(count: 36)) }
+    #expect(throws: COSEError.invalidFormat("There is no recipient at index 1")) { try detached.decrypt(recipientAt: 1, using: spy) }
+    #expect(throws: COSEError.invalidFormat("There is no recipient at index 1")) { try carried.decrypt(recipientAt: 1, using: spy, detachedCiphertext: Data(count: 36)) }
+    #expect(spy.calls.count == 0)
   }
 
   /// A direct+HKDF or key wrap recipient that passes every public check asks the key once, when the
@@ -492,6 +559,8 @@ import Testing
     let error = COSEError.invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: spy) }
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: withBase.recipientKey()) }
+    // The recipient is judged first, as for an IV.
+    #expect(throws: COSEError.invalidFormat("There is no recipient at index 1")) { try encrypted.decrypt(recipientAt: 1, using: spy) }
     #expect(spy.calls.count == 0)
   }
 
