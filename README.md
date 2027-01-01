@@ -83,6 +83,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 - `CWTClaims` types iss, sub, aud, exp, nbf, iat and cti, checks their types when read, and keeps every other claim.
 - `CWT` wraps `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. An untagged message needs its `kind`.
 - `verifiedContent(using:)` runs the COSE check and returns `.claims` or, for a nested CWT, `.nested` to check with its own key. `validatedClaims(using:at:leeway:)` also checks `exp` and `nbf`.
+- `validatedClaims(using:at:leeway:issuer:audience:)` also requires `iss` to be the expected issuer and `aud` to be or hold the expected audience, compared byte for byte with no normalisation. `CWTClaims.validateIssuer(_:)` and `validateAudience(_:)` check claims read from a decrypted CWT.
 - Encrypted CWTs are structure only: decrypt elsewhere, then read the plaintext with `CWTContent(plaintext:)`.
 
 ## Performance

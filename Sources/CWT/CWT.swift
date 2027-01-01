@@ -303,6 +303,33 @@ public enum CWT: Hashable, Sendable {
     return claims
   }
 
+  /// Checks as ``validatedClaims(using:options:at:leeway:)`` does, then that `iss` is `issuer`
+  /// and that `aud` is `audience` or holds it (see ``CWTClaims/validateIssuer(_:)`` and
+  /// ``CWTClaims/validateAudience(_:)``). The claims are read only once the signature or MAC has
+  /// verified, so a forged token fails the COSE check whatever it claims. Returns the claims.
+  ///
+  /// It takes one issuer, since a key trusted for several would let each issue tokens in the
+  /// others' names, and one audience, since the caller is the one principal that has to find
+  /// itself in `aud` (RFC 7519 §4.1.3). A recipient known by several names calls
+  /// ``validatedClaims(using:options:at:leeway:)``, then ``CWTClaims/validateIssuer(_:)`` and
+  /// ``CWTClaims/validateAudience(_:)`` for each name.
+  ///
+  /// Throws as ``validatedClaims(using:options:at:leeway:)`` does, then
+  /// ``CWTError/issuerMismatch``, then ``CWTError/audienceMismatch``.
+  public func validatedClaims(
+    using verifier: Verifier,
+    options: VerificationOptions = VerificationOptions(),
+    at now: Date,
+    leeway: TimeInterval = 0,
+    issuer: String,
+    audience: String
+  ) throws(CWTError) -> CWTClaims {
+    let claims = try validatedClaims(using: verifier, options: options, at: now, leeway: leeway)
+    try claims.validateIssuer(issuer)
+    try claims.validateAudience(audience)
+    return claims
+  }
+
   /// A COSE_Sign1 over `content`. A nested CWT goes in as the tagged COSE message (RFC 8392 §7.1, step 5).
   /// The other parameters are those of `COSESign1.sign`, with `alg` always protected. Throws
   /// ``CWTError/cose(_:)`` for what that method throws.

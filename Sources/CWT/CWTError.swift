@@ -13,26 +13,38 @@ public enum CWTError: Error, Hashable, Sendable {
   ///
   /// Thrown by the ``CWT``, ``CWTClaims`` and ``CWTContent`` readers, by
   /// ``CWTClaims/set(_:for:)`` for a registered claim of the wrong type, by
-  /// ``CWT/verifiedContent(using:options:)`` and ``CWT/validatedClaims(using:options:at:leeway:)``
-  /// when the verified payload is not a valid Claims Set or nested CWT, by `validatedClaims` for a
-  /// nested CWT, and by ``CWTClaims/validateTime(at:leeway:)`` and `validatedClaims` for a time or
-  /// `iat` that is not finite, or a leeway that is not finite or is negative.
+  /// ``CWT/verifiedContent(using:options:)``, ``CWT/validatedClaims(using:options:at:leeway:)`` and
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the verified payload
+  /// is not a valid Claims Set or nested CWT, by `validatedClaims` for a nested CWT, and by
+  /// ``CWTClaims/validateTime(at:leeway:)`` and `validatedClaims` for a time or `iat` that is not
+  /// finite, or a leeway that is not finite or is negative.
   case invalidFormat(String)
   /// The COSE layer failed: a malformed message or header, or a signature or MAC that does not match.
   ///
   /// Thrown by the ``CWT`` readers for a malformed COSE message, by the ``CWTContent`` reader for
-  /// a malformed nested one, by ``CWT/verifiedContent(using:options:)`` and
-  /// ``CWT/validatedClaims(using:options:at:leeway:)`` when the COSE check fails, the message is
-  /// encrypted, the verifier does not fit its kind or the verified payload is a malformed nested
-  /// message, and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)`` and
+  /// a malformed nested one, by ``CWT/verifiedContent(using:options:)``,
+  /// ``CWT/validatedClaims(using:options:at:leeway:)`` and
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the COSE check fails,
+  /// the message is encrypted, the verifier does not fit its kind or the verified payload is a
+  /// malformed nested message, and by ``CWT/signed(_:protected:unprotected:externalAAD:detach:using:)`` and
   /// ``CWT/authenticated(_:algorithm:protected:unprotected:externalAAD:detach:using:)``.
   case cose(COSEError)
   /// `exp` is not in the future of the time given to the check.
   ///
-  /// Thrown by ``CWTClaims/validateTime(at:leeway:)`` and ``CWT/validatedClaims(using:options:at:leeway:)``.
+  /// Thrown by ``CWTClaims/validateTime(at:leeway:)``, ``CWT/validatedClaims(using:options:at:leeway:)`` and
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
   case expired
   /// `nbf` is in the future of the time given to the check.
   ///
-  /// Thrown by ``CWTClaims/validateTime(at:leeway:)`` and ``CWT/validatedClaims(using:options:at:leeway:)``.
+  /// Thrown by ``CWTClaims/validateTime(at:leeway:)``, ``CWT/validatedClaims(using:options:at:leeway:)`` and
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
   case notYetValid
+  /// `iss` is missing or is not the issuer the check expects.
+  ///
+  /// Thrown by ``CWTClaims/validateIssuer(_:)`` and ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  case issuerMismatch
+  /// `aud` is missing, or is neither the audience the check expects nor an array that holds it.
+  ///
+  /// Thrown by ``CWTClaims/validateAudience(_:)`` and ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  case audienceMismatch
 }

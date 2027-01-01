@@ -463,3 +463,146 @@ private typealias Verifier = CWT.Verifier
     #expect(try cwt.verifiedContent(using: .signature(key.publicKey), options: .init(understoodCriticalLabels: [100])) == .claims(claims))
   }
 }
+
+@Suite struct IssuerAudienceTests {
+  private let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+  private let now = Date(timeIntervalSince1970: 1000)
+  private let issuer = "coap://as.example.com"
+  private let audience = "coap://light.example.com"
+
+  /// A token MACed over `claims` as given, so a claim of the wrong type reaches the reader.
+  private func token(_ claims: CBORMap) throws -> CWT {
+    .mac0(try COSEMac0.authenticate(payload: CBORValue.map(claims).encoded, algorithm: .hmacSHA256, using: key))
+  }
+
+  private func validated(_ claims: CBORMap, issuer: String? = nil, audience: String? = nil) throws -> CWTClaims {
+    try token(claims).validatedClaims(using: .authentication(key), at: now, issuer: issuer ?? self.issuer, audience: audience ?? self.audience)
+  }
+
+  @Test func issuerMustMatch() throws {
+    let claims = try validated([1: .text(issuer), 3: .text(audience)])
+    #expect(claims.issuer == issuer)
+    for other in ["coap://other.example.com", "coap://AS.example.com", "COAP://as.example.com", ""] {
+      #expect(throws: CWTError.issuerMismatch) { try validated([1: .text(other), 3: .text(audience)]) }
+    }
+    #expect(throws: CWTError.issuerMismatch) { try validated([1: .text(issuer), 3: .text(audience)], issuer: "coap://AS.example.com") }
+    #expect(throws: CWTError.issuerMismatch) { try validated([3: .text(audience)]) }
+    #expect(throws: CWTError.issuerMismatch) { try CWTClaims().validateIssuer(issuer) }
+  }
+
+  @Test func audienceIsTheStringOrAnElementOfTheArray() throws {
+    _ = try validated([1: .text(issuer), 3: .text(audience)])
+    _ = try validated([1: .text(issuer), 3: ["coap://a.example.com", .text(audience), "coap://b.example.com"]])
+    _ = try validated([1: .text(issuer), 3: ["coap://a.example.com", .text(audience)]])
+    _ = try validated([1: .text(issuer), 3: [.text(audience)]])
+    for other: CBORValue in ["coap://other.example.com", "coap://Light.example.com", ["coap://a.example.com", "coap://LIGHT.example.com"], [.text(issuer)]] {
+      #expect(throws: CWTError.audienceMismatch) { try validated([1: .text(issuer), 3: other]) }
+    }
+    #expect(throws: CWTError.audienceMismatch) { try validated([1: .text(issuer), 3: .text(audience)], audience: "coap://Light.example.com") }
+    #expect(throws: CWTError.audienceMismatch) { try validated([1: .text(issuer)]) }
+    #expect(throws: CWTError.audienceMismatch) { try CWTClaims().validateAudience(audience) }
+  }
+
+  @Test func valuesAreComparedByteForByte() throws {
+    // Swift's == treats these as equal (canonical equivalence); RFC 7519 §2 allows no normalisation.
+    #expect("\u{E9}" == "e\u{301}")
+    #expect(throws: CWTError.issuerMismatch) { try validated([1: "\u{E9}", 3: .text(audience)], issuer: "e\u{301}") }
+    #expect(throws: CWTError.audienceMismatch) { try validated([1: .text(issuer), 3: ["\u{E9}"]], audience: "e\u{301}") }
+    let variants = ["coap://light.example.com/", "coap://light.example.com:5683", "coap://light.example.co%6D", "coap://light.example.com ", "coap://light.example.com."]
+    for variant in variants {
+      #expect(throws: CWTError.audienceMismatch) { try validated([1: .text(issuer), 3: .text(variant)]) }
+      #expect(throws: CWTError.issuerMismatch) { try validated([1: .text(variant), 3: .text(audience)], issuer: audience) }
+    }
+  }
+
+  @Test func aClaimOfTheWrongTypeNeverMatches() throws {
+    let text = CBORValue.text(audience)
+    let wrong: [CBORValue] = [.bytes(Data(audience.utf8)), .tagged(32, text), [text, 1], [[text]], [], .map([text: text]), 1, .null]
+    for bad in wrong {
+      // Each check would pass if `bad` were read as the text it wraps.
+      let cases: [(claims: CBORMap, expected: String)] = [([1: .text(issuer), 3: bad], issuer), ([1: bad, 3: text], audience)]
+      for (claims, expected) in cases {
+        let error = #expect(throws: CWTError.self) { try validated(claims, issuer: expected) }
+        guard case .invalidFormat? = error else {
+          Issue.record("\(bad) should be refused as invalidFormat, not \(String(describing: error))")
+          continue
+        }
+      }
+      #expect(throws: CWTError.self) { try CWTClaims(.map([3: bad])) }
+      var claims = CWTClaims()
+      #expect(throws: CWTError.self) { try claims.set(bad, for: 3) }
+      #expect(throws: CWTError.self) { try claims.set(bad, for: 1) }
+    }
+    // A raw item writes the text's bytes but is not text, so a Claims Set is never built around one.
+    let raw = CBORValue.raw(try CBORRawItem(text.encoded))
+    for bad: CBORValue in [raw, [raw]] {
+      #expect(throws: CWTError.self) { try CWTClaims(.map([1: .text(issuer), 3: bad])) }
+      var claims = CWTClaims()
+      #expect(throws: CWTError.self) { try claims.set(bad, for: 3) }
+    }
+  }
+
+  @Test func rfc8392AppendixA() throws {
+    let claimsSet = try CWTClaims(decoding: vector("claimsSet"))
+    try claimsSet.validateIssuer(issuer)
+    try claimsSet.validateAudience(audience)
+
+    let signed = try CWT(decoding: vector("signed"))
+    let signature = Verifier.signature(try signingKey.p256PublicKey())
+    #expect(try signed.validatedClaims(using: signature, at: validNow, issuer: issuer, audience: audience).encoded == vector("claimsSet"))
+    let maced = try CWT(decoding: vector("maced"))
+    #expect(try maced.validatedClaims(using: .authentication(macKey), at: validNow, issuer: issuer, audience: audience).encoded == vector("claimsSet"))
+
+    #expect(throws: CWTError.issuerMismatch) { try signed.validatedClaims(using: signature, at: validNow, issuer: "coap://as.example.org", audience: audience) }
+    #expect(throws: CWTError.issuerMismatch) { try signed.validatedClaims(using: signature, at: validNow, issuer: audience, audience: issuer) }
+    #expect(throws: CWTError.audienceMismatch) { try signed.validatedClaims(using: signature, at: validNow, issuer: issuer, audience: "coap://light.example.org") }
+    #expect(throws: CWTError.audienceMismatch) { try maced.validatedClaims(using: .authentication(macKey), at: validNow, issuer: issuer, audience: issuer) }
+
+    // A.7 carries only iat.
+    let float = try CWT(decoding: vector("macedFloat"))
+    #expect(throws: CWTError.issuerMismatch) { try float.validatedClaims(using: .authentication(macKey), at: validNow, issuer: issuer, audience: audience) }
+    #expect(throws: CWTError.audienceMismatch) { try float.validatedClaims(using: .authentication(macKey), at: validNow).validateAudience(audience) }
+  }
+
+  @Test func timeIsCheckedFirstThenIssuerThenAudience() throws {
+    let signed = try CWT(decoding: vector("signed"))
+    let signature = Verifier.signature(try signingKey.p256PublicKey())
+    let exp = Date(timeIntervalSince1970: 1_444_064_944)
+    let beforeNbf = Date(timeIntervalSince1970: 1_443_944_943)
+    let wrong = "coap://other.example.com"
+    #expect(throws: CWTError.expired) { try signed.validatedClaims(using: signature, at: exp, issuer: issuer, audience: audience) }
+    #expect(throws: CWTError.expired) { try signed.validatedClaims(using: signature, at: exp, issuer: wrong, audience: wrong) }
+    _ = try signed.validatedClaims(using: signature, at: exp, leeway: 1, issuer: issuer, audience: audience)
+    #expect(throws: CWTError.issuerMismatch) { try signed.validatedClaims(using: signature, at: exp, leeway: 1, issuer: wrong, audience: audience) }
+    #expect(throws: CWTError.notYetValid) { try signed.validatedClaims(using: signature, at: beforeNbf, issuer: issuer, audience: wrong) }
+    #expect(throws: CWTError.audienceMismatch) { try signed.validatedClaims(using: signature, at: beforeNbf, leeway: 1, issuer: issuer, audience: wrong) }
+    #expect(throws: CWTError.issuerMismatch) { try signed.validatedClaims(using: signature, at: validNow, issuer: wrong, audience: wrong) }
+    let error = #expect(throws: CWTError.self) { try signed.validatedClaims(using: signature, at: validNow, leeway: -1, issuer: wrong, audience: wrong) }
+    guard case .invalidFormat? = error else {
+      Issue.record("a negative leeway should be invalidFormat, not \(String(describing: error))")
+      return
+    }
+  }
+
+  @Test func claimsAreCheckedOnlyAfterTheSignatureOrMAC() throws {
+    let signature = Verifier.signature(try signingKey.p256PublicKey())
+    var tampered = vector("signed")
+    tampered[tampered.count - 1] ^= 1
+    let wrong = "coap://other.example.com"
+    #expect(throws: CWTError.cose(.verificationFailed)) { try CWT(decoding: tampered).validatedClaims(using: signature, at: validNow, issuer: issuer, audience: audience) }
+    #expect(throws: CWTError.cose(.verificationFailed)) { try CWT(decoding: tampered).validatedClaims(using: signature, at: validNow, issuer: wrong, audience: wrong) }
+    let other = Verifier.signature(try P256.Signing.PrivateKey(rawRepresentation: Data(repeating: 1, count: 32)).publicKey)
+    #expect(throws: CWTError.cose(.verificationFailed)) { try CWT(decoding: vector("signed")).validatedClaims(using: other, at: validNow, issuer: issuer, audience: audience) }
+    let otherKey = SymmetricKey(data: Data(repeating: 8, count: 32))
+    #expect(throws: CWTError.cose(.verificationFailed)) { try token([1: .text(issuer), 3: .text(audience)]).validatedClaims(using: .authentication(otherKey), at: now, issuer: issuer, audience: audience) }
+    #expect(throws: CWTError.cose(.unsupportedAlgorithm(.es256))) {
+      try CWT(decoding: vector("signed")).validatedClaims(using: signature, options: .init(allowedAlgorithms: [.esp256]), at: validNow, issuer: issuer, audience: audience)
+    }
+    let outer = try CWT.authenticated(.nested(CWT(decoding: vector("signed"))), algorithm: .hmacSHA256, using: key)
+    let error = #expect(throws: CWTError.self) { try outer.validatedClaims(using: .authentication(key), at: validNow, issuer: issuer, audience: audience) }
+    guard case .invalidFormat? = error else {
+      Issue.record("a nested CWT should be invalidFormat, not \(String(describing: error))")
+      return
+    }
+  }
+}

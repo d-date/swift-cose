@@ -202,6 +202,29 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
+  /// Checks that `iss` is `issuer`. The two are compared as UTF-8 bytes, so case counts and no
+  /// Unicode or URI normalisation is applied (RFC 7519 §2, StringOrURI). A missing `iss` fails.
+  ///
+  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// Throws ``CWTError/issuerMismatch``.
+  public func validateIssuer(_ issuer: String) throws(CWTError) {
+    guard map[1] == .text(issuer) else { throw .issuerMismatch }
+  }
+
+  /// Checks that `aud` is `audience`, or an array that holds it at any position, compared as
+  /// ``validateIssuer(_:)`` compares. A missing `aud` fails.
+  ///
+  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// Throws ``CWTError/audienceMismatch``.
+  public func validateAudience(_ audience: String) throws(CWTError) {
+    let expected = CBORValue.text(audience)
+    guard map[3] == expected || map[3]?.arrayValue?.contains(expected) == true else { throw .audienceMismatch }
+  }
+
   private mutating func replace(_ key: CBORValue, _ value: CBORValue?) {
     var entries = map.entries.filter { $0.key != key }.map { ($0.key, $0.value) }
     if let value {
