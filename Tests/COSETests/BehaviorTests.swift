@@ -434,6 +434,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
       wrongY[wrongY.count - 1] ^= 1
       let refused: [(Data?, CBORValue?)] = [
         (wrongX, nil), (nil, .bytes(wrongY)), (nil, .bool(!odd)), (x, .bytes(wrongY)), (x, .bool(!odd)), (wrongX, .bytes(y)), (nil, .bytes(Data(count: size - 1))), (nil, 1),
+        (x + [0], nil), (nil, .bytes(Data([0]) + y)), (nil, .bytes(Data(y.dropFirst()))),
       ]
       for (x, y) in refused {
         #expect(throws: COSEError.self) { try load(privateParameters(curve: curve, x: x, y: y, d: d)) }
@@ -453,6 +454,9 @@ private struct OutsideKey: COSESigner, COSEVerifier {
       let key = try COSEKey(p256, compressed: true)
       if case .bool? = key[COSEKey.yLabel] {} else { Issue.record("y is not a boolean") }
       #expect(try key.p256PublicKey().rawRepresentation == p256.rawRepresentation)
+      // Half of all x have a point on the curve, so an x one byte short that was padded rather than refused would often read.
+      let shortX = try COSEKey.ec2(curve: .p256, x: Data(p256.rawRepresentation.prefix(31)), y: .isOdd(true))
+      #expect(throws: COSEError.self) { try shortX.p256PublicKey() }
       let p521 = P521.Signing.PrivateKey().publicKey
       #expect(try COSEKey(p521, compressed: true).p521PublicKey().rawRepresentation == p521.rawRepresentation)
       let p384 = P384.Signing.PrivateKey().publicKey
@@ -500,9 +504,33 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p384PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey.okp(curve: .ed25519, x: Data(count: 32)).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 31))).p256PublicKey() }
+    let raw = P256.Signing.PrivateKey().publicKey.rawRepresentation
+    let (x, y) = (Data(raw.prefix(32)), Data(raw.suffix(32)))
+    for (x, y) in [(x + [0], y), (x, y + [0])] {
+      #expect(throws: COSEError.self) { try COSEKey.ec2(curve: .p256, x: x, y: .coordinate(y)).p256PublicKey() }
+    }
     #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(Data(count: 32)), -3: 1]).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, -1: 1, -3: .bool(true)]).p256PublicKey() }
     #expect(throws: COSEError.self) { try COSEKey(P256.Signing.PrivateKey().publicKey).p256PrivateKey() }
+  }
+
+  /// Each conversion checks `kty` and `crv`, even for a key whose values would fit it.
+  @Test func conversionsRefuseAnotherKeyTypeOrCurve() throws {
+    let p256 = P256.Signing.PrivateKey()
+    let raw = p256.publicKey.rawRepresentation
+    // OKP on P-256, then EC2 on P-384.
+    for (kty, crv): (CBORValue, CBORValue) in [(1, 1), (2, 2)] {
+      let key = try COSEKey(parameters: [1: kty, -1: crv, -2: .bytes(Data(raw.prefix(32))), -3: .bytes(Data(raw.suffix(32))), -4: .bytes(p256.rawRepresentation)])
+      #expect(throws: COSEError.self) { try key.p256PublicKey() }
+      #expect(throws: COSEError.self) { try key.p256PrivateKey() }
+    }
+    let ed = Curve25519.Signing.PrivateKey()
+    // EC2 on Ed25519, then OKP on X25519.
+    for (kty, crv): (CBORValue, CBORValue) in [(2, 6), (1, 4)] {
+      let key = try COSEKey(parameters: [1: kty, -1: crv, -2: .bytes(ed.publicKey.rawRepresentation), -4: .bytes(ed.rawRepresentation)])
+      #expect(throws: COSEError.self) { try key.ed25519PublicKey() }
+      #expect(throws: COSEError.self) { try key.ed25519PrivateKey() }
+    }
   }
 
   @Test func keyAsSignerAndVerifier() throws {
@@ -608,6 +636,8 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let mismatchedEd = try COSEKey.okp(curve: .ed25519, x: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation, d: ed.rawRepresentation)
     #expect(throws: COSEError.self) { try mismatchedEd.ed25519PrivateKey() }
     #expect(throws: COSEError.self) { try mismatchedEd.signer() }
+    let edXNotBytes = try COSEKey(parameters: [1: 1, -1: 6, -2: 1, -4: .bytes(ed.rawRepresentation)])
+    #expect(throws: COSEError.self) { try edXNotBytes.ed25519PrivateKey() }
   }
 
   @Test func matchingKeysStillWork() throws {
@@ -759,7 +789,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
       var y = Data(publicKey.suffix(size))
       let odd = y[size - 1] & 1 == 1
       y[size - 1] ^= 1
-      for (label, value): (CBORValue, CBORValue) in [(-2, .bytes(x)), (-3, .bytes(y)), (-3, .bool(!odd))] {
+      for (label, value): (CBORValue, CBORValue) in [(-2, .bytes(x)), (-3, .bytes(y)), (-3, .bool(!odd)), (-2, 1)] {
         let key = try COSEKey(parameters: [1: 2, -1: curve.cborValue, label: value, -4: .bytes(d)])
         expectInvalidKey { try Self.publicKey(of: key) }
         expectInvalidKey { try key.verifier() }
