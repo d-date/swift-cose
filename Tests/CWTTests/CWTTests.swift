@@ -26,6 +26,7 @@ private func vector(_ name: String) -> Data { hex(vectors[name]!) }
 
 private let signingKey = try! COSEKey(decoding: vector("ecdsaP256Key"))
 /// The RFC 8392 MAC examples use HMAC 256/64, which only a key bound to it accepts by default.
+/// The A.2.2 key's bytes say alg 10 (AES-CCM-16-64-128) where its diagnostic says 4 (RFC 8392 erratum 8655), so it is rewrapped.
 private let macKey = try! COSEKey.symmetric(COSEKey(decoding: vector("symmetric256Key")).symmetricKey(), algorithm: .hmacSHA256Truncated64).authenticator()
 
 /// Inside the validity window of the RFC examples (nbf 1443944944, exp 1444064944).
@@ -97,7 +98,35 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     }
     #expect(CWTNumericDate(Date(timeIntervalSince1970: 7)) == .integer(7))
     #expect(CWTNumericDate(Date(timeIntervalSince1970: 7.5)) == .fractional(7.5))
+    var claims = CWTClaims()
+    for label: COSELabel in [4, 5, 6] {
+      #expect(throws: CWTError.self) { try claims.set(.double(.infinity), for: label) }
+    }
   }
+
+  // Exit tests are not available on iOS, tvOS, watchOS, visionOS, WASI and Android.
+  #if os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows)
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func typedDateSettersStopTheProgramOnANonFiniteDate(seconds: Double) async {
+      // Swift Testing 6.4.0 sends captured values to the child process as JSON, which cannot
+      // encode NaN or an infinity, so the date crosses as its bit pattern.
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
+        var claims = CWTClaims()
+        claims.expirationTime = .fractional(Double(bitPattern: bits))
+        _ = claims.encoded
+      }
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
+        var claims = CWTClaims()
+        claims.notBefore = .fractional(Double(bitPattern: bits))
+        _ = claims.encoded
+      }
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
+        var claims = CWTClaims()
+        claims.issuedAt = .fractional(Double(bitPattern: bits))
+        _ = claims.encoded
+      }
+    }
+  #endif
 
   @Test func registeredClaimsHaveTheirTypes() {
     for (key, bad): (CBORValue, CBORValue) in [(1, 1), (2, .bytes(Data())), (3, 1), (7, "x"), (7, 1)] {
@@ -178,12 +207,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: Never.self) { try claims.validateTime(at: at(700), leeway: 0) }
   }
 
-  @Test func aNonFiniteIssuedAtFailsTheTimeCheck() throws {
-    for date in [Double.nan, .infinity, -.infinity] {
-      var claims = CWTClaims()
-      claims.issuedAt = .fractional(date)
-      #expect(throws: CWTError.self) { try claims.validateTime(at: at(700)) }
-    }
+  @Test func issuedAtIsNotComparedWithNow() throws {
     var future = CWTClaims()
     future.issuedAt = .integer(2000)
     try future.validateTime(at: at(700))
@@ -208,11 +232,6 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     try claims.validateTime(at: at(500.5))
     try claims.validateTime(at: at(1000.4))
     #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000.5)) }
-  }
-
-  @Test func nonFiniteDatesFailClosed() {
-    #expect(throws: CWTError.expired) { try claims(exp: .fractional(.nan)).validateTime(at: at(0)) }
-    #expect(throws: CWTError.notYetValid) { try claims(nbf: .fractional(.nan)).validateTime(at: at(0)) }
   }
 }
 

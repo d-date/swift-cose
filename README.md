@@ -1,6 +1,6 @@
 # swift-cose
 
-COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), [RFC 9053](https://www.rfc-editor.org/rfc/rfc9053)) for Swift, on top of [swift-cbor](https://github.com/d-date/swift-cbor) and [swift-crypto](https://github.com/apple/swift-crypto).
+COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), updated by [RFC 9338](https://www.rfc-editor.org/rfc/rfc9338), and [RFC 9053](https://www.rfc-editor.org/rfc/rfc9053)) for Swift, on top of [swift-cbor](https://github.com/d-date/swift-cbor) and [swift-crypto](https://github.com/apple/swift-crypto).
 
 ## Installation
 
@@ -20,6 +20,7 @@ The package has two products: `COSE` for messages and keys, and `CWT` for CBOR W
 ```swift
 import COSE
 import Crypto
+import Foundation
 
 let key = P256.Signing.PrivateKey()
 let message = try COSESign1.sign(payload: Data("hello".utf8), using: key)
@@ -30,27 +31,27 @@ try received.verify(using: key.publicKey)           // throws COSEError.verifica
 ```
 
 - Messages: `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. They read with or without their tag and write either way. Encrypt structures carry no content encryption.
-- `COSEHeaders` keeps the protected bucket as the bytes it was read from, since those bytes are what is signed. A label in both buckets, a non-integer and non-text label, and a malformed `crit` are refused.
+- `COSEHeaders` keeps the protected bucket as the bytes it was read from, since those bytes are what is signed. A label in both buckets, a non-integer and non-text label, a malformed `crit`, and a `content type`, `kid`, `IV` or `Partial IV` of a type RFC 9052 Table 3 does not give it are refused.
 - The decoding options you pass to `init(decoding:options:)` also apply to the protected headers inside the message.
 - `sign` and `authenticate` put `alg` in the protected header and refuse one that the caller put in `unprotected`, which `verify` would refuse too. Pass `requireProtectedAlgorithm: false` to both to allow it.
 - `COSEStructure` writes `Sig_structure`, `MAC_structure` and `Enc_structure` straight into one buffer, with `external_aad` and a detached payload.
-- ES256, ES384, ES512, EdDSA and the RFC 9864 fully-specified IDs (ESP256, ESP384, ESP512, Ed25519) sign and verify with swift-crypto keys. A key only takes the algorithms of its own curve. HMAC 256/64, 256/256, 384/384 and 512/512 use `SymmetricKey`, and tags are compared in constant time.
+- ES256, ES384, ES512, EdDSA and the RFC 9864 fully-specified IDs (ESP256, ESP384, ESP512, Ed25519) sign and verify with swift-crypto keys. A key only takes the algorithms of its own curve. RFC 9864 has the IANA registry mark ES256, ES384, ES512 and EdDSA Deprecated because they do not name the curve. The P-256, P-384, P-521 and Ed25519 keys still write them by default, so that verifiers that know only the RFC 9053 identifiers accept the message, and `declaring(.esp256)`, `.esp384`, `.esp512` and `.ed25519` write the fully-specified ones. HMAC 256/64, 256/256, 384/384 and 512/512 use `SymmetricKey`, and tags are compared in constant time.
 - On Apple platforms a `SecureEnclave.P256.Signing.PrivateKey` is a `COSESigner` as well. It signs ES256, or ESP256 through `declaring(.esp256)`, with the private key never leaving the Secure Enclave, and its `publicKey` verifies.
-- RFC 9054 hashes: `COSEAlgorithm.sha1`, `.sha256Truncated64`, `.sha256`, `.sha512Truncated256`, `.shake128`, `.sha384`, `.sha512` and `.shake256` hash with `digest(of:)`; `isFilterOnly` marks SHA-1 and SHA-256/64. SHA-512/256 and SHAKE are pure Swift (swift-crypto keeps them out of its public API), about 450 and 900 MB/s on one core, with no heap allocation per block.
+- RFC 9054 hashes: `COSEAlgorithm.sha1`, `.sha256Truncated64`, `.sha256`, `.sha512Truncated256`, `.shake128`, `.sha384`, `.sha512` and `.shake256` hash with `digest(of:)`; `isFilterOnly` marks SHA-1 and SHA-256/64. SHA-512/256 and SHAKE are pure Swift (swift-crypto keeps them out of its public API), with no heap allocation per block. [Performance](#performance) gives their speed.
 - RFC 9360 X.509 parameters: `COSELabel.x5bag`, `.x5chain`, `.x5t` and `.x5u`, read with `headers.x5chain()`, `x5bag()`, `x5t()` and `x5u()` and written with `COSEHeaders.certificatesValue(_:)` and `COSECertHash`. Certificates stay DER bytes: this package neither parses nor validates them. One certificate is a byte string and several are an array; a one-element array is accepted when reading. Either bucket is allowed, so pass `requireProtected: true` when nothing else covers the end-entity certificate (RFC 9360 §2). A protected `x5u` covers the URI, not the certificates fetched from it. `COSECertHash.matches(certificate:)` checks an `x5t` with the RFC 9054 hashes.
 - `COSEKey` and `COSEKeySet` read and write EC2 (P-256, P-384, P-521, compressed points too), OKP (Ed25519) and symmetric keys, and keep every parameter they do not know.
 - A private key read from a `COSEKey` is checked against its `x` and `y` (or OKP `x`) when they are present, and `invalidKey` is thrown on a mismatch. An AKP key is checked against its `pub` the same way.
 - `verify` and `verifySignature(at:)` take `allowedAlgorithms: Set<COSEAlgorithm>?`. A protected `alg` outside the set throws `unsupportedAlgorithm` before any signature or MAC is checked, for example `allowedAlgorithms: [.hmacSHA256]` refuses HMAC 256/64. `nil`, the default, accepts any `alg` the key can use except HMAC 256/64: a 32-byte key also checks HMAC 256/256, so the sender's `alg` would otherwise choose an 8-byte tag. To accept HMAC 256/64, list it (`allowedAlgorithms: [.hmacSHA256Truncated64]`) or verify with the `authenticator()` of a `COSEKey` whose `alg` is HMAC 256/64. `authenticate` still makes HMAC 256/64 tags.
 - `COSEKey.verifier()`, `signer()` and `authenticator()` honour the key. With `alg`, the result accepts only that algorithm (a signer writes it, and throws `invalidKey` if it does not fit the key). With `key_ops`, `verifier()` needs `verify`, `signer()` needs `sign`, and the authenticator needs `MAC create` to make a tag and `MAC verify` to check one, or `invalidKey` is thrown. `symmetricKey()` and the `p256PublicKey()`-style accessors return the raw key and ignore both.
 - ML-DSA-65 and ML-DSA-87 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) sign and verify with swift-crypto's `MLDSA65` and `MLDSA87` keys, with an empty context and no HashML-DSA. `COSEKey` reads and writes the AKP key type (`pub`, and `priv` as the 32-byte seed). ML-DSA-44 is recognized but throws `unsupportedAlgorithm`, since swift-crypto has no `MLDSA44`. On Apple platforms the ML-DSA API needs iOS 26 or macOS 26 and the like; below that, `COSEKey.signer()` and `verifier()` throw `unsupportedAlgorithm`.
-- Algorithms, labels, curves and key types are open structs. Another package adds its own, and conforms its own key type to `COSESigner` and `COSEVerifier` to plug in, for example Brainpool or Ed448:
+- Algorithms, labels, curves and key types are open structs. Another package adds its own, and conforms its own key type to `COSESigner` and `COSEVerifier` to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal (see [Versioning](#versioning)). This example uses a private-use value, below -65536:
 
 ```swift
-extension COSEAlgorithm { static let esb256: COSEAlgorithm = -261 }
+extension COSEAlgorithm { static let acmeSignature: COSEAlgorithm = -65537 }
 
-extension BrainpoolP256PublicKey: COSEVerifier {
+extension AcmePublicKey: COSEVerifier {
   public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
-    guard algorithm == .esb256 || algorithm == .es256 else { throw .unsupportedAlgorithm(algorithm) }
+    guard algorithm == .acmeSignature else { throw .unsupportedAlgorithm(algorithm) }
     return verify(signature, message)
   }
 }
@@ -62,6 +63,10 @@ The `CWT` product reads, builds and checks CBOR Web Tokens ([RFC 8392](https://w
 
 ```swift
 import CWT
+import Crypto
+import Foundation
+
+let key = P256.Signing.PrivateKey()
 
 var claims = CWTClaims()
 claims.issuer = "coap://as.example.com"
@@ -113,8 +118,11 @@ Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, 
 ## Not supported
 
 - ML-DSA-44: swift-crypto has no `MLDSA44`.
-- AES-CCM, AES-CBC-MAC, HKDF-AES-MAC, X448 and Ed448: swift-crypto's `Crypto` module has none of them, and this package stays off `_CryptoExtras`.
+- AES-CCM, AES-CBC-MAC and HKDF-AES-MAC: swift-crypto's `Crypto` module has none of them, and this package stays off `_CryptoExtras`.
+- Brainpool, Ed448 and X448: RFC 9864's ESB256, ESB320, ESB384 and ESB512 (ECDSA on the Brainpool curves 256 to 259), its Ed448 (-53), EdDSA (-8) with an Ed448 key (crv 7), and X448 key agreement (crv 5). All are planned for 1.3, in pure Swift.
+- AES-CTR and AES-CBC content encryption of [RFC 9459](https://www.rfc-editor.org/rfc/rfc9459) (A128CTR, A192CTR and A256CTR, -65534 to -65532; A128CBC, A192CBC and A256CBC, -65531 to -65529): not supported and not planned. They are not AEAD, and the IANA registry marks them Deprecated. A decryptor that accepts them lets an attacker switch an AES-GCM message to AES-CTR and strip its tag, or to AES-CBC and guess the plaintext 16 bytes at a time from whether the padding is accepted (RFC 9459 §8). Content encryption, planned for 1.1, uses AEAD algorithms only.
 - Async signers: `COSESigner`, `COSEVerifier` and `COSEAuthenticator` are synchronous.
+- Countersignatures: RFC 9052 dropped the countersignature text of RFC 8152, and RFC 9338 (STD 96), which updates RFC 9052, defines them again with header parameters 11 and 12, tag 19 and `Countersign_structure`. This package neither creates nor checks them. A message that carries one, under label 11 or 12 or the deprecated 7 or 9 in the unprotected bucket, is read and verified, and the countersignature is left as an ordinary header value. Countersignatures are planned for 1.1: creating and verifying RFC 9338 V2 ones (labels 11 and 12), and verifying RFC 8152 V1 ones (label 7).
 - Content encryption and key distribution: `COSEEncrypt0` and `COSEEncrypt` are structure only. Content encryption is planned for 1.1 and key distribution for 1.2.
 
 ## Versioning
@@ -123,7 +131,11 @@ swift-cose follows [Semantic Versioning](https://semver.org). It covers the publ
 
 `COSEError`, `CWTError` and `CWT.Verifier` may gain cases in a minor release, so a `switch` over one of them needs `@unknown default`.
 
+A minor release also adds IANA-registered values as statics on `COSEAlgorithm`, `COSELabel`, `COSECurve`, `COSEKeyType` and `COSEKeyOperation`, and members to the COSE and CWT types. A package that extends these types publicly should use names that cannot collide, such as names with a prefix, or keep the extension internal. An internal declaration in an app's own module wins over the library's, so a new release does not break it. Two public declarations of one name collide. If a module `Plugin` declares a public `COSEAlgorithm.a128GCM` and a later swift-cose release declares one too, a plain `.a128GCM` is ambiguous in code that imports both, and Swift 6.4's module selector picks one: `COSEAlgorithm.Plugin::a128GCM`, or `.Plugin::a128GCM` where the type is known. In Swift 6.4.4, write each selector in a statement of its own. Two selectors for one name in one expression, such as `[.Plugin::a128GCM, .COSE::a128GCM]` as `allowedAlgorithms`, both resolve to the same module, with no diagnostic.
+
 The public API exposes swift-cbor types such as `CBORValue` and `CBORMap`, so a major release of swift-cbor means a major release of swift-cose.
+
+The public API also exposes swift-crypto types: the key conformances such as `P256.Signing.PrivateKey: COSESigner` and `SymmetricKey: COSEAuthenticator`, the `COSEKey.init(_:)` initializers that take swift-crypto keys, `p256PublicKey()` and the other key accessors, and the `MLDSA65` and `MLDSA87` keys. Package.swift requires swift-crypto `from: "5.0.0"`. A new swift-crypto major whose types stay compatible is taken in a minor release that widens this range. One that breaks them means a major release of swift-cose.
 
 A patch release never raises the Swift tools version or a minimum platform version. A minor release can, and its release notes say so.
 

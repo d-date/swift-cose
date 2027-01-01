@@ -135,21 +135,36 @@ public struct CWTClaims: Hashable, Sendable {
   }
 
   /// `exp` (4), the time from which the token is expired. Setting `nil` removes the claim.
+  /// Setting a date that is not finite stops the program, since a NumericDate is finite
+  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var expirationTime: CWTNumericDate? {
     get { map[4].flatMap { CWTNumericDate(cbor: $0) } }
-    set { replace(4, newValue?.cborValue) }
+    set {
+      precondition(newValue?.secondsSinceEpoch.isFinite ?? true, "exp must be a finite NumericDate")
+      replace(4, newValue?.cborValue)
+    }
   }
 
   /// `nbf` (5), the time before which the token is not valid. Setting `nil` removes the claim.
+  /// Setting a date that is not finite stops the program, since a NumericDate is finite
+  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var notBefore: CWTNumericDate? {
     get { map[5].flatMap { CWTNumericDate(cbor: $0) } }
-    set { replace(5, newValue?.cborValue) }
+    set {
+      precondition(newValue?.secondsSinceEpoch.isFinite ?? true, "nbf must be a finite NumericDate")
+      replace(5, newValue?.cborValue)
+    }
   }
 
   /// `iat` (6), the time the token was issued. Setting `nil` removes the claim.
+  /// Setting a date that is not finite stops the program, since a NumericDate is finite
+  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var issuedAt: CWTNumericDate? {
     get { map[6].flatMap { CWTNumericDate(cbor: $0) } }
-    set { replace(6, newValue?.cborValue) }
+    set {
+      precondition(newValue?.secondsSinceEpoch.isFinite ?? true, "iat must be a finite NumericDate")
+      replace(6, newValue?.cborValue)
+    }
   }
 
   /// `cti` (7), the token's unique identifier. Setting `nil` removes the claim.

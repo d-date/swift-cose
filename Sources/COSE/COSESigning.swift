@@ -7,7 +7,7 @@ import Crypto
 #endif
 
 /// Produces COSE signatures. Conform a type from any package, for example a
-/// Brainpool or Ed448 key, to sign with it.
+/// key in a hardware token, to sign with it.
 public protocol COSESigner: Sendable {
   /// The identifier written into the `alg` header.
   var algorithm: COSEAlgorithm { get }
@@ -29,6 +29,12 @@ public protocol COSEVerifier: Sendable {
 /// ``COSEAlgorithm/esp256`` where the key's own signer says ES256. The
 /// identifier is the caller's claim; a verifier refuses one that does not fit
 /// its key.
+///
+/// RFC 9864 has the IANA registry mark ES256, ES384, ES512 and EdDSA Deprecated
+/// because they do not name the curve. The P-256, P-384, P-521 and Ed25519 keys
+/// still write them by default, so that verifiers that know only the RFC 9053
+/// identifiers accept the message. `declaring(.esp256)`, `.esp384`, `.esp512` and
+/// `.ed25519` write the fully-specified identifiers.
 public struct COSEDeclaredSigner<Base: COSESigner>: COSESigner {
   /// The signer that makes the signature.
   public let base: Base

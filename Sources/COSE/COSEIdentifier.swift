@@ -2,7 +2,9 @@ import CBOR
 
 /// An integer or text value from an IANA COSE registry. The registries are
 /// open, so these types are structs and anyone can mint a value: nothing here
-/// is a closed enum.
+/// is a closed enum. Minor releases add registered values as statics, so a
+/// package that adds its own publicly should give them a prefix, or keep them
+/// internal.
 public protocol COSEIdentifier: Hashable, Sendable, ExpressibleByIntegerLiteral, ExpressibleByStringLiteral, CustomStringConvertible {
   /// The identifier as a CBOR integer or text string.
   var cborValue: CBORValue { get }

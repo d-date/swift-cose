@@ -12,24 +12,42 @@ import Testing
   private func file(_ name: String) throws -> Data { try Data(contentsOf: Self.directory.appending(path: name)) }
 
   /// The first signer's headers of `signed-0N`, after the signature verifies.
-  private func signerHeaders(_ name: String) throws -> COSEHeaders {
+  ///
+  /// `signed-01` and `signed-02` carry the signer's `kid` as a text string, which RFC 9052 §3.1
+  /// does not allow, so with `textKeyID` the message must be refused as it is and is then read
+  /// without that unprotected `kid`, which the signature does not cover.
+  private func signerHeaders(_ name: String, textKeyID: Bool = false) throws -> COSEHeaders {
     let json = try JSONSerialization.jsonObject(with: file(name)) as! JSON
     let sign = (json["input"] as! JSON)["sign"] as! JSON
     var jwk = (sign["signers"] as! [JSON])[0]["key"] as! JSON
     jwk["kty"] = "EC"
-    let message = try COSESign(decoding: hex((json["output"] as! JSON)["cbor"] as! String))
+    let bytes = hex((json["output"] as! JSON)["cbor"] as! String)
+    var value = try CBORValue(decoding: bytes)
+    if textKeyID {
+      #expect(throws: COSEError.invalidFormat("kid must be a byte string")) { try COSESign(decoding: bytes) }
+      guard case .tagged(let tag, .array(var body)) = value, case .array(var signatures) = body[3], case .array(var signature) = signatures[0],
+        case .map(let unprotected) = signature[1], unprotected[4]?.textValue != nil
+      else {
+        throw COSEError.invalidFormat("\(name) has no text kid in its first signer's unprotected header")
+      }
+      signature[1] = .map(try CBORMap(unprotected.entries.filter { $0.key != 4 }.map { ($0.key, $0.value) }))
+      signatures[0] = .array(signature)
+      body[3] = .array(signatures)
+      value = .tagged(tag, .array(body))
+    }
+    let message = try COSESign(value)
     try message.verifySignature(at: 0, using: coseKey(fromJWK: jwk).verifier())
     return message.signatures[0].headers
   }
 
   @Test func bagWithOneCertificate() throws {
-    let headers = try signerHeaders("signed-01.json")
+    let headers = try signerHeaders("signed-01.json", textKeyID: true)
     #expect(try headers.x5bag() == [file("alice.der")])
     #expect(try headers.x5chain() == nil)
   }
 
   @Test func bagWithTwoCertificates() throws {
-    #expect(try signerHeaders("signed-02.json").x5bag() == [file("alice.der"), file("ca.der")])
+    #expect(try signerHeaders("signed-02.json", textKeyID: true).x5bag() == [file("alice.der"), file("ca.der")])
   }
 
   @Test func chainWithOneCertificate() throws {
