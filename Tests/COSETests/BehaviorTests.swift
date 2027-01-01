@@ -15,7 +15,7 @@ import Testing
   }
 
   @Test func smallIntegerProtectedMapsReadLikeAnyOther() throws {
-    for text in ["A10126", "A20126", "A2012604 05".replacingOccurrences(of: " ", with: ""), "A2011805 0126", "A1011826", "A1011818", "A1013818", "A1"] {
+    for text in ["A10126", "A20126", "A2012603 05".replacingOccurrences(of: " ", with: ""), "A2011805 0126", "A1011826", "A1011818", "A1013818", "A1"] {
       let bytes = hex(text)
       let viaPackage = Result { try COSEHeaders(protectedBytes: bytes, unprotected: CBORMap()).protected }
       let viaDecoder = Result { try CBORValue(decoding: bytes).mapValue }
@@ -74,6 +74,87 @@ import Testing
     let headers = try COSEHeaders(protectedBytes: hex("A0"), unprotected: [1: -7])
     #expect(throws: COSEError.self) { try headers.algorithm() }
     #expect(try headers.algorithm(requireProtected: false) == .es256)
+  }
+}
+
+/// RFC 9052 §3.1, Table 3: `content type` is a text string or an unsigned integer, and `kid`,
+/// `IV` and `Partial IV` are byte strings.
+@Suite struct HeaderParameterTypeTests {
+  static let wrongTypes: [(CBORMap, String)] = [
+    ([4: "11"], "kid must be a byte string"),
+    ([5: 1], "IV must be a byte string"),
+    ([6: 1], "Partial IV must be a byte string"),
+    ([3: .bytes(Data([1]))], "content type must be a text string or an unsigned integer"),
+    ([3: -1], "content type must be a text string or an unsigned integer"),
+  ]
+
+  private let payload = Data([1])
+  private let signer = P256.Signing.PrivateKey()
+  private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
+
+  /// `[protected, unprotected]` at the head of a COSE array.
+  private func layer(_ protected: CBORMap, _ unprotected: CBORMap) -> [CBORValue] {
+    [.bytes(protected.isEmpty ? Data() : CBORValue.map(protected).encoded), .map(unprotected)]
+  }
+
+  @Test(arguments: wrongTypes)
+  func everyReaderRefusesThemInEitherBucket(header: CBORMap, message: String) {
+    let error = COSEError.invalidFormat(message)
+    let bytes = CBORValue.bytes(Data([1]))
+    let good = layer([:], [:])
+    for bad in [layer(header, [:]), layer([:], header)] {
+      #expect(throws: error) { try COSEHeaders(protectedBytes: bad[0].bytesValue!, unprotected: bad[1].mapValue!) }
+      #expect(throws: error) { try COSESign1(.array(bad + [bytes, bytes])) }
+      #expect(throws: error) { try COSESign(.array(bad + [bytes, .array([.array(good + [bytes])])])) }
+      #expect(throws: error) { try COSESign(.array(good + [bytes, .array([.array(bad + [bytes])])])) }
+      #expect(throws: error) { try COSEMac0(.array(bad + [bytes, bytes])) }
+      #expect(throws: error) { try COSEMac(.array(bad + [bytes, bytes, .array([.array(good + [bytes])])])) }
+      #expect(throws: error) { try COSEMac(.array(good + [bytes, bytes, .array([.array(bad + [bytes])])])) }
+      #expect(throws: error) { try COSEEncrypt0(.array(bad + [bytes])) }
+      #expect(throws: error) { try COSEEncrypt(.array(bad + [bytes, .array([.array(good + [bytes])])])) }
+      #expect(throws: error) { try COSEEncrypt(.array(good + [bytes, .array([.array(bad + [bytes])])])) }
+    }
+  }
+
+  @Test(arguments: wrongTypes)
+  func everyBuilderRefusesThemInEitherBucket(header: CBORMap, message: String) {
+    let error = COSEError.invalidFormat(message)
+    let recipient = COSERecipient(headers: try! COSEHeaders(), ciphertext: Data())
+    #expect(throws: error) { try COSEHeaders(protected: header) }
+    #expect(throws: error) { try COSEHeaders(unprotected: header) }
+    #expect(throws: error) { try COSESign1.sign(payload: payload, protected: header, using: signer) }
+    #expect(throws: error) { try COSESign1.sign(payload: payload, unprotected: header, using: signer) }
+    #expect(throws: error) { try COSESign.sign(payload: payload, protected: header, signers: [.init(signer)]) }
+    #expect(throws: error) { try COSESign.sign(payload: payload, unprotected: header, signers: [.init(signer)]) }
+    #expect(throws: error) { try COSESign.sign(payload: payload, signers: [.init(signer, protected: header)]) }
+    #expect(throws: error) { try COSESign.sign(payload: payload, signers: [.init(signer, unprotected: header)]) }
+    #expect(throws: error) { try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, protected: header, using: mac) }
+    #expect(throws: error) { try COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: header, using: mac) }
+    #expect(throws: error) { try COSEMac.authenticate(payload: payload, algorithm: .hmacSHA256, protected: header, recipients: [recipient], using: mac) }
+    #expect(throws: error) { try COSEMac.authenticate(payload: payload, algorithm: .hmacSHA256, unprotected: header, recipients: [recipient], using: mac) }
+  }
+
+  @Test func theTypesRFC9052GivesAreAccepted() throws {
+    let kid: CBORMap = [4: .bytes(Data("11".utf8))]
+    for header: CBORMap in [kid, [5: .bytes(Data(count: 12))], [6: .bytes(Data([1]))], [3: "application/cwt"], [3: 61], [3: .unsigned(.max)]] {
+      _ = try COSEHeaders(protected: header)
+      _ = try COSEHeaders(unprotected: header)
+      _ = try COSEHeaders(protectedBytes: CBORValue.map(header).encoded, unprotected: CBORMap())
+    }
+    let signed = try COSESign1(decoding: COSESign1.sign(payload: payload, unprotected: kid, using: signer).encoded())
+    #expect(signed.headers.keyID == Data("11".utf8))
+    try signed.verify(using: signer.publicKey)
+    let maced = try COSEMac0(decoding: COSEMac0.authenticate(payload: payload, algorithm: .hmacSHA256, protected: kid, using: mac).encoded())
+    #expect(maced.headers.keyID == Data("11".utf8))
+    try maced.verify(using: mac)
+  }
+
+  @Test func countersignaturesStayOrdinaryHeaderValues() throws {
+    let countersignature = CBORValue.array([.bytes(Data()), .map(CBORMap()), .bytes(Data(count: 64))])
+    let unprotected: CBORMap = [7: countersignature, 9: .bytes(Data(count: 64)), 11: countersignature, 12: .bytes(Data(count: 64))]
+    let message = try COSESign1(decoding: COSESign1.sign(payload: payload, unprotected: unprotected, using: signer).encoded())
+    #expect(message.headers.unprotected == unprotected)
+    try message.verify(using: signer.publicKey)
   }
 }
 
@@ -409,6 +490,9 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, 4: []]) }
     #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, 5: 1]) }
     #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, .bytes(Data()): 1]) }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: .bytes(Data([2]))]) }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, 4: 1]) }
+    #expect(throws: COSEError.self) { try COSEKey(parameters: [1: 2, 4: [.bytes(Data([1]))]]) }
     let short = try COSEKey.ec2(curve: .p256, x: Data(count: 31), y: .coordinate(Data(count: 32)))
     #expect(throws: COSEError.self) { try short.p256PublicKey() }
     let offCurve = try COSEKey.ec2(curve: .p256, x: Data(count: 32), y: .coordinate(Data(count: 32)))

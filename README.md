@@ -30,7 +30,7 @@ try received.verify(using: key.publicKey)           // throws COSEError.verifica
 ```
 
 - Messages: `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. They read with or without their tag and write either way. Encrypt structures carry no content encryption.
-- `COSEHeaders` keeps the protected bucket as the bytes it was read from, since those bytes are what is signed. A label in both buckets, a non-integer and non-text label, and a malformed `crit` are refused.
+- `COSEHeaders` keeps the protected bucket as the bytes it was read from, since those bytes are what is signed. A label in both buckets, a non-integer and non-text label, a malformed `crit`, and a `content type`, `kid`, `IV` or `Partial IV` of a type RFC 9052 does not give it are refused.
 - The decoding options you pass to `init(decoding:options:)` also apply to the protected headers inside the message.
 - `sign` and `authenticate` put `alg` in the protected header and refuse one that the caller put in `unprotected`, which `verify` would refuse too. Pass `requireProtectedAlgorithm: false` to both to allow it.
 - `COSEStructure` writes `Sig_structure`, `MAC_structure` and `Enc_structure` straight into one buffer, with `external_aad` and a detached payload.

@@ -14,7 +14,8 @@ import CBOR
 /// byte string, and `h'A0'` (an empty map) is accepted when reading.
 ///
 /// A label may sit in one bucket only, labels are integers or text strings,
-/// and `crit` (RFC 9052 §3.1) is checked when the value is made.
+/// and `crit`, `content type`, `kid`, `IV` and `Partial IV` (RFC 9052 §3.1)
+/// are checked when the value is made.
 public struct COSEHeaders: Hashable, Sendable {
   /// The protected bucket as the byte string it was read from or encoded to.
   public let protectedBytes: Data
@@ -49,8 +50,10 @@ public struct COSEHeaders: Hashable, Sendable {
   /// Builds headers; an empty protected map is written as a zero-length byte string.
   ///
   /// Throws ``COSEError/invalidFormat(_:)`` for a label that is not an integer or a text string,
-  /// a label in both buckets, both `IV` and `Partial IV`, an unprotected `crit`, or a `crit` that is
-  /// not a non-empty array of labels present in the protected bucket.
+  /// a label in both buckets, both `IV` and `Partial IV`, an unprotected `crit`, a `crit` that is
+  /// not a non-empty array of labels present in the protected bucket, a `content type` that is
+  /// neither a text string nor an unsigned integer, or a `kid`, `IV` or `Partial IV` that is not a
+  /// byte string.
   public init(protected: CBORMap = CBORMap(), unprotected: CBORMap = CBORMap()) throws(COSEError) {
     try Self.validate(protected: protected, unprotected: unprotected)
     self.protectedBytes = protected.isEmpty ? Data() : CBORValue.map(protected).encoded
@@ -88,11 +91,11 @@ public struct COSEHeaders: Hashable, Sendable {
     return algorithm
   }
 
-  /// `kid` from either bucket; `nil` when absent or not a byte string.
+  /// `kid` from either bucket; `nil` when absent.
   public var keyID: Data? { self[.keyID]?.bytesValue }
-  /// `IV` from either bucket; `nil` when absent or not a byte string.
+  /// `IV` from either bucket; `nil` when absent.
   public var iv: Data? { self[.iv]?.bytesValue }
-  /// `Partial IV` from either bucket; `nil` when absent or not a byte string.
+  /// `Partial IV` from either bucket; `nil` when absent.
   public var partialIV: Data? { self[.partialIV]?.bytesValue }
 
   /// The labels `crit` lists; empty without `crit`.
@@ -149,9 +152,11 @@ public struct COSEHeaders: Hashable, Sendable {
     for entry in protected {
       guard COSELabel(cbor: entry.key) != nil else { throw .invalidFormat("Header labels must be integers or text strings") }
       if unprotected[entry.key] != nil { throw .invalidFormat("A header label is in both buckets") }
+      try checkType(of: entry.value, at: entry.key)
     }
     for entry in unprotected {
       guard COSELabel(cbor: entry.key) != nil else { throw .invalidFormat("Header labels must be integers or text strings") }
+      try checkType(of: entry.value, at: entry.key)
     }
     let iv = COSELabel.iv.cborValue
     let partialIV = COSELabel.partialIV.cborValue
@@ -169,6 +174,22 @@ public struct COSEHeaders: Hashable, Sendable {
           throw .invalidFormat("crit lists a label that is not in the protected header")
         }
       }
+    }
+  }
+
+  /// Refuses a `content type`, `kid`, `IV` or `Partial IV` of another type than RFC 9052 Table 3
+  /// gives it. Labels this package does not interpret are left as they are.
+  private static func checkType(of value: CBORValue, at label: CBORValue) throws(COSEError) {
+    switch label.int64Value {
+    case 3:
+      switch value {
+      case .text, .unsigned: break
+      default: throw .invalidFormat("content type must be a text string or an unsigned integer")
+      }
+    case 4 where value.bytesValue == nil: throw .invalidFormat("kid must be a byte string")
+    case 5 where value.bytesValue == nil: throw .invalidFormat("IV must be a byte string")
+    case 6 where value.bytesValue == nil: throw .invalidFormat("Partial IV must be a byte string")
+    default: break
     }
   }
 }
