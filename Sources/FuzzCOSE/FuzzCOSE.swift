@@ -8,6 +8,9 @@ private enum Keys {
   static let authenticator = SymmetricKey(data: Data(repeating: 1, count: 32))
   /// Every HMAC the key can check, so inputs with HMAC 256/64 still reach the tag compare.
   static let macAlgorithms: Set<COSEAlgorithm> = [.hmacSHA256Truncated64, .hmacSHA256, .hmacSHA384, .hmacSHA512]
+  /// A 32-byte key, so A256GCM and ChaCha20/Poly1305 inputs reach the tag check, with a Base IV
+  /// for inputs that carry a Partial IV.
+  static let contentKey = try! COSEKey.symmetric(SymmetricKey(data: Data(repeating: 2, count: 32)), baseIV: Data(repeating: 3, count: 12)).contentKey()
 }
 
 #if FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
@@ -46,6 +49,12 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
       requireProtectedAlgorithm: false,
       allowedAlgorithms: Keys.macAlgorithms
     )
+  }
+  if let message = try? COSEEncrypt0(decoding: bytes) {
+    _ = try? message.decrypt(using: Keys.contentKey, detachedCiphertext: message.ciphertext == nil ? Data() : nil, requireProtectedAlgorithm: false)
+  }
+  if let message = try? COSEEncrypt(decoding: bytes) {
+    _ = try? message.decrypt(using: Keys.contentKey, detachedCiphertext: message.ciphertext == nil ? Data() : nil, requireProtectedAlgorithm: false)
   }
   func readX509(_ headers: COSEHeaders) {
     let certificates = (try? headers.x5chain()) ?? (try? headers.x5bag()) ?? nil

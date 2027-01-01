@@ -316,6 +316,18 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .authentication(macKey)) }
   }
 
+  /// A.5 is AES-CCM, which this package does not decrypt, so the A.1 claims go under A256GCM.
+  @Test func anEncryptedCWTIsDecryptedByTheCOSEMessageItWraps() throws {
+    let key = try COSEKey(decoding: vector("symmetric256Key")).symmetricKey()
+    let sealed = try COSEEncrypt0.encrypt(plaintext: vector("claimsSet"), algorithm: .a256GCM, using: key)
+    let cwt = try CWT(decoding: CWT.encrypt0(sealed).encoded(cwtTagged: true))
+    guard case .encrypt0(let message) = cwt else {
+      Issue.record("not Encrypt0")
+      return
+    }
+    #expect(try CWTContent(plaintext: message.decrypt(using: key)) == .claims(CWTClaims(decoding: vector("claimsSet"))))
+  }
+
   @Test func nestedA6() throws {
     let cwt = try CWT(decoding: vector("nested"))
     #expect(cwt.kind == .encrypt0)

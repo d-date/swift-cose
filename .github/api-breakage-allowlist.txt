@@ -1,2 +1,3 @@
+API breakage: enumelement COSEError.decryptionFailed has been added as a new enum case
 API breakage: enumelement CWTError.issuerMismatch has been added as a new enum case
 API breakage: enumelement CWTError.audienceMismatch has been added as a new enum case

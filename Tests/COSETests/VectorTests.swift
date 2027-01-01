@@ -185,38 +185,142 @@ import Testing
     #expect(try runMAC("hmac-examples").used == 10)
   }
 
-  // MARK: Encryption structures
+  // MARK: Content encryption
 
-  @Test(arguments: ["encrypted-tests", "enveloped-tests"])
-  func encryptionStructures(folder: String) throws {
-    var tally = Tally(folder: folder)
-    for vector in try Vector.all(in: folder) {
-      let bytes = vector.output
-      let isEnveloped = folder == "enveloped-tests"
-      let body = (vector.input["encrypted"] ?? vector.input["enveloped"]) as! JSON
-      let aad = externalAAD(body)
-      do {
-        if isEnveloped {
-          let message = try COSEEncrypt(decoding: bytes)
-          #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
-          if !vector.isFailure, let expected = vector.intermediates["AAD_hex"] as? String {
-            #expect(message.additionalAuthenticatedData(externalAAD: aad) == hex(expected), "\(vector.name)")
-          }
-        } else {
-          let message = try COSEEncrypt0(decoding: bytes)
-          #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
-          if !vector.isFailure, let expected = vector.intermediates["AAD_hex"] as? String {
-            #expect(message.additionalAuthenticatedData(externalAAD: aad) == hex(expected), "\(vector.name)")
-          }
-        }
-        if vector.name.hasSuffix("fail-01.json") { Issue.record("\(vector.name): wrong tag accepted") }
-        tally.used += 1
-      } catch {
-        #expect(vector.name.hasSuffix("fail-01.json"), "\(vector.name) must parse: \(error)")
-        tally.used += 1
-      }
+  /// The vectors' names for the content algorithms.
+  private static let contentAlgorithms: [String: COSEAlgorithm] = [
+    "A128GCM": .a128GCM, "A192GCM": .a192GCM, "A256GCM": .a256GCM, "ChaCha-Poly1305": .chaCha20Poly1305,
+  ]
+
+  /// chacha-poly-enc-01 lists its `AAD_hex` with the context "Encrypt1". Its tag verifies under
+  /// "Encrypt0" (RFC 9052 §5.3), so that is the AAD it must give.
+  private static let correctedAAD = ["chacha-poly-enc-01.json": "8368456E63727970743044A101181840"]
+
+  /// The key of the direct recipient, with the Base IV that a Partial IV vector implies: its
+  /// unsent IV XORed with the left-padded Partial IV.
+  private func contentKey(_ body: JSON) throws -> any COSEContentKey {
+    let key = try coseKey(fromJWK: (body["recipients"] as! [JSON])[0]["key"] as! JSON).symmetricKey()
+    var baseIV: Data?
+    if let partialIV = ((body["unprotected"] as? JSON)?["partialIV_hex"] as? String).map(hex),
+      let iv = ((body["unsent"] as? JSON)?["IV_hex"] as? String).map(hex)
+    {
+      let padded = Data(count: iv.count - partialIV.count) + partialIV
+      baseIV = Data(zip(iv, padded).map { $0 ^ $1 })
     }
-    print(tally)
-    #expect(tally.used == 10)
+    return try COSEKey.symmetric(key, baseIV: baseIV).contentKey()
+  }
+
+  /// The error a fail vector must be refused with, from the change its `failures` made.
+  private func refusal(_ vector: Vector, enveloped: Bool) -> COSEError {
+    let failures = vector.input["failures"] as! JSON
+    if let tag = failures["ChangeCBORTag"] as? Int {
+      return .invalidFormat(enveloped ? "Expected COSE_Encrypt tag 96, found \(tag)" : "Expected COSE_Encrypt0 tag 16, found \(tag)")
+    }
+    if let change = failures["ChangeAttr"] as? JSON {
+      return .unsupportedAlgorithm((change["alg"] as? Int).map { COSEAlgorithm(Int64($0)) } ?? COSEAlgorithm(change["alg"] as! String))
+    }
+    // ChangeTag, AddProtected and RemoveProtected change what the tag covers.
+    return .decryptionFailed
+  }
+
+  /// `encrypt` on the vector's input, with the IV its `rng_stream` drew or its Partial IV,
+  /// encoded with the changes its `failures` made to the output.
+  private func encryptInput(_ vector: Vector, body: JSON, key: any COSEContentKey, enveloped: Bool) throws -> Data {
+    let protectedInput = body["protected"] as? JSON ?? [:]
+    let unprotectedInput = body["unprotected"] as? JSON ?? [:]
+    let algorithm = Self.contentAlgorithms[(protectedInput["alg"] ?? unprotectedInput["alg"]) as! String]!
+    let algorithmHeader: CBORMap = [COSELabel.algorithm.cborValue: algorithm.cborValue]
+    let protected = protectedInput["alg"] == nil ? CBORMap() : algorithmHeader
+    let unprotected = protectedInput["alg"] == nil ? algorithmHeader : CBORMap()
+    let nonce: COSENonce = (unprotectedInput["partialIV_hex"] as? String).map { .partialIV(hex($0)) } ?? .iv(hex((vector.input["rng_stream"] as! [String])[0]))
+    let plaintext = Data((vector.input["plaintext"] as! String).utf8)
+    let aad = externalAAD(body)
+    let failures = vector.input["failures"] as? JSON ?? [:]
+    let changedProtected = (failures["ChangeProtected"] as? String).map(hex)
+    let tagged = failures["RemoveCBORTag"] == nil
+    let requireProtected = protectedInput["alg"] != nil
+    if enveloped {
+      let keyID = Data((((body["recipients"] as! [JSON])[0]["unprotected"] as! JSON)["kid"] as! String).utf8)
+      var message = try COSEEncrypt.encrypt(
+        plaintext: plaintext,
+        algorithm: algorithm,
+        protected: protected,
+        unprotected: unprotected,
+        keyID: keyID,
+        externalAAD: aad,
+        nonce: nonce,
+        requireProtectedAlgorithm: requireProtected,
+        using: key
+      )
+      if let changedProtected {
+        let headers = try COSEHeaders(protectedBytes: changedProtected, unprotected: message.headers.unprotected)
+        message = try COSEEncrypt(headers: headers, ciphertext: message.ciphertext, recipients: message.recipients)
+      }
+      return message.encoded(tagged: tagged)
+    }
+    var message = try COSEEncrypt0.encrypt(
+      plaintext: plaintext,
+      algorithm: algorithm,
+      protected: protected,
+      unprotected: unprotected,
+      externalAAD: aad,
+      nonce: nonce,
+      requireProtectedAlgorithm: requireProtected,
+      using: key
+    )
+    if let changedProtected {
+      message = COSEEncrypt0(headers: try COSEHeaders(protectedBytes: changedProtected, unprotected: message.headers.unprotected), ciphertext: message.ciphertext)
+    }
+    return message.encoded(tagged: tagged)
+  }
+
+  /// Every vector here is AEAD with a direct recipient, so none is skipped. A pass vector must
+  /// round-trip, give its AAD, decrypt to its plaintext, and come out of `encrypt` byte for byte;
+  /// a fail vector must be refused with the error its change calls for.
+  @Test(arguments: [
+    ("encrypted-tests", 4, 6), ("enveloped-tests", 4, 6), ("aes-gcm-examples", 7, 2), ("chacha-poly-examples", 2, 0),
+  ])
+  func contentEncryption(folder: String, passes: Int, refusals: Int) throws {
+    var passed = 0
+    var refused = 0
+    for vector in try Vector.all(in: folder) {
+      let enveloped = vector.input["enveloped"] != nil
+      let body = (vector.input["encrypted"] ?? vector.input["enveloped"]) as! JSON
+      let key = try contentKey(body)
+      let aad = externalAAD(body)
+      let bytes = vector.output
+      func decrypt(requireProtectedAlgorithm: Bool = true) -> Result<Data, COSEError> {
+        Result { () throws(COSEError) -> Data in
+          if enveloped {
+            return try COSEEncrypt(decoding: bytes).decrypt(using: key, externalAAD: aad, requireProtectedAlgorithm: requireProtectedAlgorithm)
+          }
+          return try COSEEncrypt0(decoding: bytes).decrypt(using: key, externalAAD: aad, requireProtectedAlgorithm: requireProtectedAlgorithm)
+        }
+      }
+      if vector.isFailure || vector.json["fail"] as? Bool == true {
+        #expect(decrypt() == .failure(refusal(vector, enveloped: enveloped)), "\(vector.name)")
+        refused += 1
+        continue
+      }
+      let expectedAAD = hex(Self.correctedAAD[vector.name] ?? vector.intermediates["AAD_hex"] as! String)
+      if enveloped {
+        let message = try COSEEncrypt(decoding: bytes)
+        #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
+        #expect(message.additionalAuthenticatedData(externalAAD: aad) == expectedAAD, "\(vector.name)")
+      } else {
+        let message = try COSEEncrypt0(decoding: bytes)
+        #expect(message.encoded(tagged: isTagged(bytes)) == bytes, "\(vector.name)")
+        #expect(message.additionalAuthenticatedData(externalAAD: aad) == expectedAAD, "\(vector.name)")
+      }
+      let unprotectedAlgorithm = (body["unprotected"] as? JSON)?["alg"] != nil
+      if unprotectedAlgorithm {
+        #expect(decrypt() == .failure(.invalidFormat("Missing alg in the protected header")), "\(vector.name)")
+      }
+      #expect(decrypt(requireProtectedAlgorithm: !unprotectedAlgorithm) == .success(Data((vector.input["plaintext"] as! String).utf8)), "\(vector.name)")
+      #expect(try encryptInput(vector, body: body, key: key, enveloped: enveloped) == bytes, "\(vector.name)")
+      passed += 1
+    }
+    print("\(folder): passed \(passed), refused \(refused), skipped 0")
+    #expect(passed == passes && refused == refusals)
   }
 }

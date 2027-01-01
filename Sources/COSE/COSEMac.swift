@@ -7,7 +7,8 @@ import CBOR
 #endif
 
 /// COSE_recipient (RFC 9052 §5.1), `[protected, unprotected, ciphertext, ? [+ COSE_recipient]]`.
-/// The structure only: no key management algorithm is implemented.
+/// `decrypt` of ``COSEEncrypt`` takes direct recipients (RFC 9053 §6.1.1). No other key
+/// management algorithm is implemented.
 public struct COSERecipient: Hashable, Sendable {
   /// The recipient's headers, where its key management `alg` and `kid` sit.
   public let headers: COSEHeaders

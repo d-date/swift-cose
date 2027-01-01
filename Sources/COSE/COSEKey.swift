@@ -447,7 +447,7 @@ public struct COSEKey: Hashable, Sendable {
   }
 
   /// The `k` of a symmetric key. `alg`, `key_ops` and the length are not checked; the
-  /// ``authenticator()`` checks all three when it is used.
+  /// ``authenticator()`` and the ``contentKey()`` check all three when they are used.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` unless `kty` is Symmetric and `k` is a non-empty byte string.
   public func symmetricKey() throws(COSEError) -> SymmetricKey {

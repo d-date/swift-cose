@@ -21,9 +21,11 @@ public enum CWT: Hashable, Sendable {
   case mac0(COSEMac0)
   /// A CWT MACed, with recipients that identify or carry the key.
   case mac(COSEMac)
-  /// An encrypted CWT; this package reads and writes the structure only.
+  /// An encrypted CWT. Decrypt it with `COSEEncrypt0.decrypt`, then read the plaintext with
+  /// ``CWTContent/init(plaintext:options:)``.
   case encrypt0(COSEEncrypt0)
-  /// An encrypted CWT with recipients; this package reads and writes the structure only.
+  /// An encrypted CWT with recipients. Decrypt it with `COSEEncrypt.decrypt`, which takes direct
+  /// recipients only, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
   case encrypt(COSEEncrypt)
 
   /// The COSE message type of a CWT, which an untagged one cannot tell by itself.
