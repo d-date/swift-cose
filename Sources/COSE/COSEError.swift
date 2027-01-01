@@ -38,7 +38,8 @@ public enum COSEError: Error, Hashable, Sendable {
   /// empty byte string counts as none), and no ephemeral key for ECDH-ES. `encrypt` and
   /// `authenticate` with a ``COSEKeyDistribution`` list throw it for an empty list, a direct,
   /// direct+HKDF or direct ECDH recipient that is not the only one, an ephemeral key (-1) the
-  /// caller wrote, and an empty `salt`.
+  /// caller wrote, a key distribution header (-20 to -26) of the wrong type or that disagrees with
+  /// the recipient's `kdfContext`, and an empty `salt`.
   case invalidFormat(String)
   /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
   /// With `allowedAlgorithms` `nil`, MAC verification leaves out HMAC 256/64 unless the

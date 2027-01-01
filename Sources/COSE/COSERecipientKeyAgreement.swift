@@ -29,6 +29,14 @@ enum RecipientKeyAgreement {
     throw .unsupportedAlgorithm(algorithm)
   }
 
+  /// A fresh ephemeral key for ECDH-ES on the curve of the checked `peer`, as the `ephemeral key`
+  /// header carries it (kty, crv, x and, for EC2, y uncompressed, RFC 9053 §6.3.1), and the shared
+  /// secret Z of it and `peer`, checked as ``sharedSecret(of:with:algorithm:)`` checks it. `scalar`
+  /// is the secret scalar of the ephemeral private key instead of a random one; only tests give it.
+  static func ephemeral(agreeingWith peer: COSEKey, algorithm: COSEAlgorithm, scalar: Data?) throws(COSEError) -> (publicKey: COSEKey, secret: SymmetricKey) {
+    throw .unsupportedAlgorithm(algorithm)
+  }
+
   /// The recipient key of an EC2 key on P-256, P-384 or P-521 or an OKP key on X25519, bound by
   /// its `alg` and `key_ops`, as ``COSEKey/recipientKey()`` documents.
   static func recipientKey(for key: COSEKey) throws(COSEError) -> any COSERecipientKey {

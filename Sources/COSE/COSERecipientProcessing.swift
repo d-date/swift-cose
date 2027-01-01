@@ -48,6 +48,24 @@ enum RecipientFamily: Hashable {
     }
   }
 
+  /// Whether the recipient wraps a content or MAC key that is fresh for the message and that every
+  /// recipient carries. The other families give the key, so their recipient is the only one
+  /// (RFC 9052 §8.5.1, §8.5.4).
+  var wrapsKey: Bool {
+    switch self {
+    case .keyWrap, .keyAgreement(_, _?): true
+    case .direct, .keyDerivation, .keyAgreement(_, nil): false
+    }
+  }
+
+  /// Whether a sender's `method` is of this family.
+  func takes(_ method: COSEKeyDistribution.Method) -> Bool {
+    switch (self, method) {
+    case (.direct, .direct), (.keyDerivation, .keyDerivation), (.keyWrap, .keyWrap), (.keyAgreement, .keyAgreement): true
+    default: false
+    }
+  }
+
   /// The labels the family reads, which its recipient's `crit` may list.
   var understoodLabels: Set<COSELabel> {
     let kdf: Set<COSELabel> = [.salt, .partyUIdentity, .partyUNonce, .partyUOther, .partyVIdentity, .partyVNonce, .partyVOther]
@@ -250,7 +268,7 @@ struct RecipientReading {
   }
 
   /// The byte string under `label` in either bucket; `nil` when absent.
-  private static func bytes(_ headers: COSEHeaders, _ label: COSELabel) throws(COSEError) -> Data? {
+  static func bytes(_ headers: COSEHeaders, _ label: COSELabel) throws(COSEError) -> Data? {
     guard let value = headers[label] else { return nil }
     guard let bytes = value.bytesValue else { throw .invalidFormat("Header \(label) must be a byte string") }
     return bytes
@@ -266,7 +284,7 @@ struct RecipientReading {
 
   /// Whether a PartyU nonce counts for the MUST of RFC 9053 §6.1.2 and §6.3.1: an integer, or a
   /// byte string of at least one byte. An empty one derives the same key as none.
-  private static func isNonEmptyNonce(_ value: CBORValue?) -> Bool {
+  static func isNonEmptyNonce(_ value: CBORValue?) -> Bool {
     switch value {
     case .bytes(let bytes)?: !bytes.isEmpty
     case .unsigned?, .negative?: true
@@ -276,7 +294,7 @@ struct RecipientReading {
 
   /// The COSE_KDF_Context fields of the headers, in either bucket, and of `context` together. A
   /// field that both give must be equal; one that neither gives stays `nil`.
-  private static func parties(_ headers: COSEHeaders, _ context: COSEKDFContext) throws(COSEError) -> COSEKDFContext {
+  static func parties(_ headers: COSEHeaders, _ context: COSEKDFContext) throws(COSEError) -> COSEKDFContext {
     func agreed<Value: Equatable>(_ label: COSELabel, _ found: Value?, _ given: Value?) throws(COSEError) -> Value? {
       if let found, let given, found != given { throw .invalidFormat("Header \(label) does not match kdfContext") }
       return found ?? given
@@ -309,5 +327,163 @@ struct RecipientContentKey<Key: COSERecipientKey>: COSEContentKey {
   func decryptContent(_ ciphertext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data {
     try reading.recoveredKey(using: key, operation: .decrypt, failure: .decryptionFailed)
       .decryptContent(ciphertext, algorithm: algorithm, nonce: nonce, additionalAuthenticatedData: additionalAuthenticatedData)
+  }
+}
+
+/// The random values a sender draws. Only tests fix them, through `@testable import COSE`.
+struct RecipientRandomness: Sendable {
+  /// The content or MAC key that the recipients wrap; `nil` draws a fresh one for the message.
+  var contentKey: SymmetricKey?
+  /// The secret scalar of the ephemeral key of ECDH-ES, one for every recipient of the message;
+  /// `nil` draws a fresh key for each.
+  var ephemeralScalar: Data?
+  /// The salt of a recipient that needs one and has neither a salt nor a PartyU nonce; `nil`
+  /// draws a fresh one as long as the hash output, and an empty one writes none.
+  var salt: Data?
+}
+
+/// One recipient that `encrypt(…recipients:)` or `authenticate(…recipients:)` writes, once every
+/// check that public data decides is done; no key has been asked.
+struct RecipientWriting {
+  let distribution: COSEKeyDistribution
+  let family: RecipientFamily
+  /// The COSE_KDF_Context fields of the caller's headers and `kdfContext` together, as the
+  /// receiver merges them; for the families that read them.
+  let parties: COSEKDFContext
+  /// Whether the recipient needs a salt and the caller gave neither a salt nor a PartyU nonce.
+  let needsSalt: Bool
+
+  /// Checks `distribution`: an algorithm of its family, no `ephemeral key` of the caller's, the
+  /// salt, PartyU and PartyV headers as the receiver reads them and no empty salt, no `static key`
+  /// with `d`, and `senderKey` for ECDH-SS only.
+  init(_ distribution: COSEKeyDistribution) throws(COSEError) {
+    let algorithm = distribution.algorithm
+    guard let family = algorithm.recipientFamily, family.takes(distribution.method) else { throw .unsupportedAlgorithm(algorithm) }
+    let ephemeralKey = COSELabel.ephemeralKey.cborValue
+    guard distribution.protected[ephemeralKey] == nil, distribution.unprotected[ephemeralKey] == nil else {
+      throw .invalidFormat("Only the library writes an ephemeral key (-1)")
+    }
+    let headers = try COSEHeaders(protected: distribution.protected, unprotected: distribution.unprotected)
+    var parties = COSEKDFContext()
+    var needsSalt = false
+    if family.readsKDFHeaders {
+      let salt = try RecipientReading.bytes(headers, .salt)
+      guard salt?.isEmpty != true else { throw .invalidFormat("The salt (-20) must not be empty") }
+      parties = try RecipientReading.parties(headers, distribution.kdfContext)
+      // RFC 9053 §6.1.2 and §6.3.1, which §6.4.1 extends to ECDH-SS + key wrap.
+      needsSalt = (family == .keyDerivation || family.isStatic) && salt == nil && !RecipientReading.isNonEmptyNonce(parties.partyUNonce)
+    }
+    if case .map(let staticKey)? = headers[.staticKey], staticKey[COSEKey.dLabel.cborValue] != nil {
+      throw .invalidKey("The static key (-2) carries a d")
+    }
+    if case .keyAgreement(_, let senderKey) = distribution.method, (senderKey != nil) != family.isStatic {
+      throw .invalidKey(family.isStatic ? "\(algorithm) needs senderKey, the sender's static private key" : "\(algorithm) takes no senderKey: its key is ephemeral")
+    }
+    self.distribution = distribution
+    self.family = family
+    self.parties = parties
+    self.needsSalt = needsSalt
+  }
+
+  /// The recipients of a new message whose layer is under `layerAlgorithm` with a key of
+  /// `keyLength` bytes, and that key: the one a lone direct, direct+HKDF or direct ECDH recipient
+  /// gives, or else a fresh one that every recipient wraps. `operation` is `encrypt` or
+  /// `MAC create`. The headers of every recipient are checked before any key is asked, and the
+  /// recipient key of ECDH before the key agreement.
+  static func seal(
+    _ distributions: [COSEKeyDistribution],
+    layerAlgorithm: COSEAlgorithm,
+    keyLength: Int,
+    operation: COSEKeyOperation,
+    randomness: RecipientRandomness
+  ) throws(COSEError) -> (key: SymmetricKey, recipients: [COSERecipient]) {
+    guard !distributions.isEmpty else { throw .invalidFormat("A message needs at least one recipient") }
+    // A recipient that gives the key is the only one (RFC 9052 §8.5.1, §8.5.4).
+    if distributions.count > 1, let alone = distributions.first(where: { $0.algorithm.recipientFamily?.wrapsKey == false }) {
+      throw .invalidFormat("A recipient of \(alone.algorithm) is the only recipient")
+    }
+    let writings = try distributions.map(RecipientWriting.init)
+    let contentKey = writings[0].family.wrapsKey ? randomness.contentKey ?? SymmetricKey(size: SymmetricKeySize(bitCount: 8 * keyLength)) : nil
+    let written = try writings.map { (writing) throws(COSEError) in
+      try writing.written(layerAlgorithm: layerAlgorithm, keyLength: keyLength, operation: operation, contentKey: contentKey, randomness: randomness)
+    }
+    return (written[0].key, written.map(\.recipient))
+  }
+
+  /// The recipient, and the key it carries: the one a direct family gives, or `contentKey`, which
+  /// the other families wrap.
+  private func written(
+    layerAlgorithm: COSEAlgorithm,
+    keyLength: Int,
+    operation: COSEKeyOperation,
+    contentKey: SymmetricKey?,
+    randomness: RecipientRandomness
+  ) throws(COSEError) -> (key: SymmetricKey, recipient: COSERecipient) {
+    let algorithm = distribution.algorithm
+    var ephemeralKey: COSEKey?
+    var sharedSecret: SymmetricKey?
+    if case .keyAgreement(let recipientKey, let senderKey) = distribution.method {
+      let peer = try RecipientKeyAgreement.validatedPeer(recipientKey, algorithm: algorithm)
+      if let senderKey {
+        sharedSecret = try RecipientKeyAgreement.sharedSecret(of: senderKey, with: peer, algorithm: algorithm)
+      } else {
+        let ephemeral = try RecipientKeyAgreement.ephemeral(agreeingWith: peer, algorithm: algorithm, scalar: randomness.ephemeralScalar)
+        ephemeralKey = ephemeral.publicKey
+        sharedSecret = ephemeral.secret
+      }
+    }
+    let headers = try headers(ephemeralKey: ephemeralKey, randomness: randomness)
+    /// `length` bytes of HKDF over `secret` for the layer whose `alg` is `layer`, as
+    /// `RecipientReading` derives them.
+    func derivedKey(from secret: SymmetricKey, for layer: COSEAlgorithm, length: Int) throws(COSEError) -> SymmetricKey {
+      try RecipientKDF.deriveKey(
+        from: secret,
+        algorithm: algorithm,
+        algorithmID: layer,
+        keyDataLength: 8 * length,
+        protectedBytes: headers.signedProtectedBytes,
+        salt: headers[.salt]?.bytesValue,
+        parties: parties
+      )
+    }
+    let given: SymmetricKey
+    switch (distribution.method, family) {
+    case (.direct(let key), _):
+      given = try key.symmetricSecret(for: layerAlgorithm, operation: operation)
+    case (.keyDerivation(let secret), _):
+      given = try derivedKey(from: secret.symmetricSecret(for: algorithm, operation: .deriveKey), for: layerAlgorithm, length: keyLength)
+    case (.keyWrap(let key), _):
+      // seal draws a content key whenever the recipients wrap one.
+      let kek = try key.symmetricSecret(for: algorithm, operation: .wrapKey)
+      return (contentKey!, COSERecipient(headers: headers, ciphertext: try RecipientKeyWrap.wrap(contentKey!, algorithm: algorithm, kek: kek)))
+    case (.keyAgreement, .keyAgreement(_, let keyWrap?)):
+      // The key agreement above sets sharedSecret, and keyWrapLength has every key wrap algorithm.
+      let kek = try derivedKey(from: sharedSecret!, for: keyWrap, length: keyWrap.keyWrapLength!)
+      return (contentKey!, COSERecipient(headers: headers, ciphertext: try RecipientKeyWrap.wrap(contentKey!, algorithm: keyWrap, kek: kek)))
+    case (.keyAgreement, _):
+      given = try derivedKey(from: sharedSecret!, for: layerAlgorithm, length: keyLength)
+    }
+    return (given, COSERecipient(headers: headers, ciphertext: Data()))
+  }
+
+  /// The recipient's headers, in the order of the cose-wg vectors. The protected header starts
+  /// with `alg` for direct+HKDF and ECDH, since COSE_KDF_Context covers it, and goes on with the
+  /// caller's. The unprotected header starts with `alg` for direct and key wrap, whose protected
+  /// header is empty (RFC 9052 §8.5.1, §8.5.2), or with `ephemeralKey` for ECDH-ES, and goes on
+  /// with the caller's, a salt as long as the hash output when the recipient needs one, and `kid`.
+  func headers(ephemeralKey: COSEKey?, randomness: RecipientRandomness) throws(COSEError) -> COSEHeaders {
+    let algorithm: CBORMap = [COSELabel.algorithm.cborValue: distribution.algorithm.cborValue]
+    var protected = family.readsKDFHeaders ? algorithm : CBORMap()
+    var unprotected = family.readsKDFHeaders ? CBORMap() : algorithm
+    if let ephemeralKey { try unprotected.add(COSELabel.ephemeralKey.cborValue, ephemeralKey.cborValue) }
+    for entry in distribution.protected { try protected.add(entry.key, entry.value) }
+    for entry in distribution.unprotected { try unprotected.add(entry.key, entry.value) }
+    if needsSalt {
+      let length = [COSEAlgorithm.directHKDFSHA512, .ecdhSSHKDF512].contains(distribution.algorithm) ? 64 : 32
+      let salt = randomness.salt ?? SymmetricKey(size: SymmetricKeySize(bitCount: 8 * length)).withUnsafeBytes { Data($0) }
+      if !salt.isEmpty { try unprotected.add(COSELabel.salt.cborValue, .bytes(salt)) }
+    }
+    if let keyID = distribution.keyID { try unprotected.add(COSELabel.keyID.cborValue, .bytes(keyID)) }
+    return try COSEHeaders(protected: protected, unprotected: unprotected)
   }
 }

@@ -150,14 +150,19 @@ public struct COSEEncrypt0: Hashable, Sendable {
   }
 }
 
-/// COSE_Encrypt (RFC 9052 §5.1), `[protected, unprotected, ciphertext, [+ COSE_recipient]]`.
+/// COSE_Encrypt (RFC 9052 §5.1), `[protected, unprotected, ciphertext, [+ COSE_recipient]]`:
+/// content encrypted under a content key that each recipient carries (RFC 9052 §8.5).
 ///
+/// ``encrypt(plaintext:algorithm:protected:unprotected:recipients:externalAAD:nonce:requireProtectedAlgorithm:)``
+/// writes a recipient for each ``COSEKeyDistribution``, and
+/// ``decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+/// recovers the content key from one recipient with a ``COSERecipientKey`` (see
+/// ``COSERecipient``).
 /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``
 /// and ``decrypt(using:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// take the algorithms of ``COSEEncrypt0`` with direct recipients only (RFC 9053 §6.1.1): the
-/// key the sender and the recipient already share is the content key.
-/// ``decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// recovers the content key from one recipient first (see ``COSERecipient``).
+/// take direct recipients only (RFC 9053 §6.1.1): the key the sender and the recipient already
+/// share is the content key, and its Base IV serves a Partial IV. All of them take the content
+/// algorithms of ``COSEEncrypt0``.
 public struct COSEEncrypt: Hashable, Sendable {
   /// The CBOR tag of COSE_Encrypt (RFC 9052 §2).
   public static let tag: UInt64 = 96
@@ -394,5 +399,89 @@ public struct COSEEncrypt: Hashable, Sendable {
       ciphertext: sealed.ciphertext,
       recipients: [COSERecipient(headers: COSEHeaders(unprotected: recipient), ciphertext: Data())]
     )
+  }
+
+  /// Encrypts `plaintext` under `algorithm` for `recipients`, written in their order (RFC 9052
+  /// §5.3, §8.5). A direct, direct+HKDF or direct ECDH recipient must be the only one, and gives
+  /// the content key; otherwise a fresh random content key is wrapped for each recipient. The
+  /// headers and `nonce` work as in
+  /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``,
+  /// except that ``COSENonce/partialIV(_:)`` is refused: a key made for the recipients has no Base
+  /// IV.
+  ///
+  /// With more than one recipient, a recipient cannot tell that the others read what it reads:
+  /// AES-GCM and ChaCha20/Poly1305 do not commit to the key, so a sender that wraps another content
+  /// key for each recipient can show each another plaintext. Sign the content when every recipient
+  /// must see the same.
+  ///
+  /// Throws, in this order: ``COSEError/unsupportedAlgorithm(_:)`` for an `algorithm` other than
+  /// A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305; ``COSEError/invalidKey(_:)`` for a
+  /// ``COSENonce/partialIV(_:)``; ``COSEError/invalidFormat(_:)`` for no recipients, or a direct,
+  /// direct+HKDF or direct ECDH recipient beside another; for each recipient,
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not of its family,
+  /// ``COSEError/invalidFormat(_:)`` for an `ephemeral key` (-1), which only the library writes, a
+  /// salt, PartyU or PartyV header of the wrong type or that differs from the recipient's
+  /// `kdfContext`, or an empty salt, and ``COSEError/invalidKey(_:)`` for a `static key` (-2) with
+  /// `d`, or a `senderKey` with ECDH-ES or none with ECDH-SS; then for each recipient
+  /// ``COSEError/invalidKey(_:)`` for an ECDH recipient key with `d` or `key_ops` or a point its
+  /// curve refuses, what the recipient's keys throw, and ``COSEError/invalidKey(_:)`` for a
+  /// key-encryption key of the wrong length or a shared secret that is all zeros or of the wrong
+  /// length; then what
+  /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``
+  /// throws for the headers and `nonce`; and last what the content key throws, for example
+  /// ``COSEError/invalidKey(_:)`` for a direct key of another length than `algorithm` needs.
+  public static func encrypt(
+    plaintext: Data,
+    algorithm: COSEAlgorithm,
+    protected: CBORMap = CBORMap(),
+    unprotected: CBORMap = CBORMap(),
+    recipients: [COSEKeyDistribution],
+    externalAAD: Data = Data(),
+    nonce: COSENonce = .random,
+    requireProtectedAlgorithm: Bool = true
+  ) throws(COSEError) -> COSEEncrypt {
+    try encrypt(
+      plaintext: plaintext,
+      algorithm: algorithm,
+      protected: protected,
+      unprotected: unprotected,
+      recipients: recipients,
+      externalAAD: externalAAD,
+      nonce: nonce,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      randomness: RecipientRandomness()
+    )
+  }
+
+  /// ``encrypt(plaintext:algorithm:protected:unprotected:recipients:externalAAD:nonce:requireProtectedAlgorithm:)``
+  /// with the random values that `randomness` fixes.
+  static func encrypt(
+    plaintext: Data,
+    algorithm: COSEAlgorithm,
+    protected: CBORMap = CBORMap(),
+    unprotected: CBORMap = CBORMap(),
+    recipients: [COSEKeyDistribution],
+    externalAAD: Data = Data(),
+    nonce: COSENonce = .random,
+    requireProtectedAlgorithm: Bool = true,
+    randomness: RecipientRandomness
+  ) throws(COSEError) -> COSEEncrypt {
+    guard let keyLength = algorithm.contentKeyLength else { throw .unsupportedAlgorithm(algorithm) }
+    if case .partialIV = nonce {
+      throw .invalidKey("A Partial IV needs a key with a Base IV of \(ContentEncryption.nonceLength) bytes")
+    }
+    let sent = try RecipientWriting.seal(recipients, layerAlgorithm: algorithm, keyLength: keyLength, operation: .encrypt, randomness: randomness)
+    let sealed = try ContentEncryption.seal(
+      plaintext,
+      algorithm: algorithm,
+      protected: protected,
+      unprotected: unprotected,
+      externalAAD: externalAAD,
+      nonce: nonce,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      context: .encrypt,
+      key: sent.key
+    )
+    return try COSEEncrypt(headers: sealed.headers, ciphertext: sealed.ciphertext, recipients: sent.recipients)
   }
 }
