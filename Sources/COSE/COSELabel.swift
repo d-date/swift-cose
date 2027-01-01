@@ -33,34 +33,24 @@ public struct COSELabel: COSEIdentifier {
   /// the unprotected header (RFC 9338 §3.2).
   public static let countersignature0V2: COSELabel = 12
 
-  /// `ephemeral key` (-1), the sender's ephemeral public COSE_Key, for ECDH-ES (RFC 9053 §6.3.1).
-  /// An algorithm-specific label of the recipient layer.
+  /// `ephemeral key` (-1), the sender's ephemeral public COSE_Key, for ECDH-ES (RFC 9053 §6.3.1). An algorithm-specific label of the recipient layer.
   public static let ephemeralKey: COSELabel = -1
-  /// `static key` (-2), the sender's static public COSE_Key, for ECDH-SS (RFC 9053 §6.3.1).
-  /// An algorithm-specific label of the recipient layer.
+  /// `static key` (-2), the sender's static public COSE_Key, for ECDH-SS (RFC 9053 §6.3.1). An algorithm-specific label of the recipient layer.
   public static let staticKey: COSELabel = -2
-  /// `static key id` (-3), the identifier of the sender's static public key, a byte string, for
-  /// ECDH-SS (RFC 9053 §6.3.1). An algorithm-specific label of the recipient layer.
+  /// `static key id` (-3), the identifier of the sender's static public key, a byte string, for ECDH-SS (RFC 9053 §6.3.1). An algorithm-specific label of the recipient layer.
   public static let staticKeyID: COSELabel = -3
-  /// `salt` (-20), the HKDF salt, a byte string (RFC 9053 §5.1). An algorithm-specific label of
-  /// the recipient layer.
+  /// `salt` (-20), the HKDF salt, a byte string (RFC 9053 §5.1). An algorithm-specific label of the recipient layer.
   public static let salt: COSELabel = -20
-  /// `PartyU identity` (-21), a byte string for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyU identity` (-21), a byte string for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyUIdentity: COSELabel = -21
-  /// `PartyU nonce` (-22), a byte string or an integer for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyU nonce` (-22), a byte string or an integer for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyUNonce: COSELabel = -22
-  /// `PartyU other` (-23), a byte string for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyU other` (-23), a byte string for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyUOther: COSELabel = -23
-  /// `PartyV identity` (-24), a byte string for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyV identity` (-24), a byte string for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyVIdentity: COSELabel = -24
-  /// `PartyV nonce` (-25), a byte string or an integer for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyV nonce` (-25), a byte string or an integer for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyVNonce: COSELabel = -25
-  /// `PartyV other` (-26), a byte string for the KDF context (RFC 9053 §5.2). An
-  /// algorithm-specific label of the recipient layer.
+  /// `PartyV other` (-26), a byte string for the KDF context (RFC 9053 §5.2). An algorithm-specific label of the recipient layer.
   public static let partyVOther: COSELabel = -26
 }

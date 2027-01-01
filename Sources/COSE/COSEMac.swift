@@ -8,11 +8,7 @@ import CBOR
 
 /// COSE_recipient (RFC 9052 §5.1), `[protected, unprotected, ciphertext, ? [+ COSE_recipient]]`.
 ///
-/// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// and ``COSEMac/verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// check one recipient's headers and shape for its algorithm before they ask the key for
-/// anything, and then recover the content or MAC key from it with direct, direct+HKDF, AES key
-/// wrap or ECDH (RFC 9053 §6).
+/// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` and ``COSEMac/verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` check one recipient's headers and shape for its algorithm before they ask the key for anything, and then recover the content or MAC key from it with direct, direct+HKDF, AES key wrap or ECDH (RFC 9053 §6).
 public struct COSERecipient: Hashable, Sendable {
   /// The recipient's headers, where its key management `alg` and `kid` sit.
   public let headers: COSEHeaders
@@ -170,17 +166,9 @@ public struct COSEMac0: Hashable, Sendable {
   }
 }
 
-/// COSE_Mac (RFC 9052 §6.1), `[protected, unprotected, payload, tag, [+ COSE_recipient]]`: a tag
-/// under a MAC key that each recipient carries (RFC 9052 §8.5).
+/// COSE_Mac (RFC 9052 §6.1), `[protected, unprotected, payload, tag, [+ COSE_recipient]]`: a tag under a MAC key that each recipient carries (RFC 9052 §8.5).
 ///
-/// ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:)``
-/// writes a recipient for each ``COSEKeyDistribution``, and
-/// ``verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// recovers the MAC key from one recipient with a ``COSERecipientKey`` (see ``COSERecipient``).
-/// ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:using:)``
-/// and ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-/// take a key the caller already shares with the recipients, as with direct keys: the first
-/// writes the recipients it is given as they are, and the second does not read them.
+/// ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:)`` writes a recipient for each ``COSEKeyDistribution``, and ``verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` recovers the MAC key from one recipient with a ``COSERecipientKey`` (see ``COSERecipient``). ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:using:)`` and ``verify(using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` take a key the caller already shares with the recipients, as with direct keys: the first writes the recipients it is given as they are, and the second does not read them.
 public struct COSEMac: Hashable, Sendable {
   /// The CBOR tag of COSE_Mac (RFC 9052 §2).
   public static let tag: UInt64 = 97
@@ -276,18 +264,9 @@ public struct COSEMac: Hashable, Sendable {
     guard try key.isValidAuthenticationCode(authenticationTag, for: message, algorithm: algorithm) else { throw .verificationFailed }
   }
 
-  /// Checks the tag under the MAC key that `key` recovers from `recipients[index]` (RFC 9052 §6.3,
-  /// §8.5; RFC 9053 §5, §6), throwing ``COSEError/verificationFailed`` when it does not match.
+  /// Checks the tag under the MAC key that `key` recovers from `recipients[index]` (RFC 9052 §6.3, §8.5; RFC 9053 §5, §6), throwing ``COSEError/verificationFailed`` when it does not match.
   ///
-  /// The MAC `alg` is one of the four HMACs. With `allowedAlgorithms` `nil`, HMAC 256/64 is
-  /// refused, whatever the key, and so is an ECDH-ES recipient (-25, -26, -29 to -31), since
-  /// anyone who has the recipient's public key can make the MAC key it derives: name them to
-  /// accept them. Everything else works as in
-  /// ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``,
-  /// with a MAC `alg` in place of the content `alg` and the detached payload in place of the IV
-  /// and the detached ciphertext. The one error that depends on a secret is
-  /// ``COSEError/verificationFailed``, for a key that does not unwrap and for a tag that does not
-  /// match.
+  /// The MAC `alg` is one of the four HMACs. With `allowedAlgorithms` `nil`, HMAC 256/64 is refused, whatever the key, and so is an ECDH-ES recipient (-25, -26, -29 to -31), since anyone who has the recipient's public key can make the MAC key it derives: name them to accept them. Everything else works as in ``COSEEncrypt/decrypt(recipientAt:using:senderKey:kdfContext:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``, with a MAC `alg` in place of the content `alg` and the detached payload in place of the IV and the detached ciphertext. The one error that depends on a secret is ``COSEError/verificationFailed``, for a key that does not unwrap and for a tag that does not match.
   public func verify(
     recipientAt index: Int,
     using key: some COSERecipientKey,
@@ -352,25 +331,11 @@ public struct COSEMac: Hashable, Sendable {
     )
   }
 
-  /// Computes the tag of `payload` under `algorithm` with a MAC key that `recipients` carry,
-  /// written in their order (RFC 9052 §6.3, §8.5): the key a lone direct, direct+HKDF or direct
-  /// ECDH recipient gives, or else a fresh random one as long as the hash output, wrapped for each
-  /// recipient. `detach` and `alg` work as in
-  /// ``COSEMac0/authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``.
+  /// Computes the tag of `payload` under `algorithm` with a MAC key that `recipients` carry, written in their order (RFC 9052 §6.3, §8.5): the key a lone direct, direct+HKDF or direct ECDH recipient gives, or else a fresh random one as long as the hash output, wrapped for each recipient. `detach` and `alg` work as in ``COSEMac0/authenticate(payload:algorithm:protected:unprotected:externalAAD:detach:requireProtectedAlgorithm:using:)``.
   ///
-  /// Every recipient holds the MAC key, so with more than one, any of them can make a tag that the
-  /// others accept. An ECDH-ES recipient says nothing of the sender, since anyone with the
-  /// recipient's public key derives the same MAC key: it is written, but
-  /// ``verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
-  /// refuses it unless `allowedAlgorithms` names it. Use ECDH-SS, or sign the content, when the
-  /// recipient must know the sender.
+  /// Every recipient holds the MAC key, so with more than one, any of them can make a tag that the others accept. An ECDH-ES recipient says nothing of the sender, since anyone with the recipient's public key derives the same MAC key: it is written, but ``verify(recipientAt:using:senderKey:kdfContext:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` refuses it unless `allowedAlgorithms` names it. Use ECDH-SS, or sign the content, when the recipient must know the sender.
   ///
-  /// Throws, in this order: ``COSEError/unsupportedAlgorithm(_:)`` for an `algorithm` that is not
-  /// one of the four HMACs; ``COSEError/invalidFormat(_:)`` for an `alg` header that is not
-  /// `algorithm`, or headers that ``COSEHeaders/init(protected:unprotected:)`` refuses; what
-  /// ``COSEEncrypt/encrypt(plaintext:algorithm:protected:unprotected:recipients:externalAAD:nonce:requireProtectedAlgorithm:)``
-  /// throws for the recipients; and ``COSEError/invalidKey(_:)`` for a direct key shorter than
-  /// `algorithm` needs.
+  /// Throws, in this order: ``COSEError/unsupportedAlgorithm(_:)`` for an `algorithm` that is not one of the four HMACs; ``COSEError/invalidFormat(_:)`` for an `alg` header that is not `algorithm`, or headers that ``COSEHeaders/init(protected:unprotected:)`` refuses; what ``COSEEncrypt/encrypt(plaintext:algorithm:protected:unprotected:recipients:externalAAD:nonce:requireProtectedAlgorithm:)`` throws for the recipients; and ``COSEError/invalidKey(_:)`` for a direct key shorter than `algorithm` needs.
   public static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,
@@ -394,8 +359,7 @@ public struct COSEMac: Hashable, Sendable {
     )
   }
 
-  /// ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:)``
-  /// with the random values that `randomness` fixes.
+  /// ``authenticate(payload:algorithm:protected:unprotected:recipients:externalAAD:detach:requireProtectedAlgorithm:)`` with the random values that `randomness` fixes.
   static func authenticate(
     payload: Data,
     algorithm: COSEAlgorithm,

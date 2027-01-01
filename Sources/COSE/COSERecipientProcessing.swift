@@ -15,8 +15,7 @@ enum RecipientFamily: Hashable {
   case keyDerivation
   /// A128KW, A192KW and A256KW (-3 to -5): the key is wrapped under a shared KEK (RFC 9053 §6.2.1).
   case keyWrap
-  /// ECDH-ES or ECDH-SS (-25 to -34): HKDF over the shared secret derives the key, or with
-  /// `keyWrap` the KEK that wraps it (RFC 9053 §6.3.1, §6.4.1).
+  /// ECDH-ES or ECDH-SS (-25 to -34): HKDF over the shared secret derives the key, or with `keyWrap` the KEK that wraps it (RFC 9053 §6.3.1, §6.4.1).
   case keyAgreement(isStatic: Bool, keyWrap: COSEAlgorithm?)
 
   /// ECDH-SS, whose peer is the sender's static key.
@@ -39,8 +38,7 @@ enum RecipientFamily: Hashable {
     }
   }
 
-  /// RFC 9053 §6.1.2 and §6.3.1: direct+HKDF and ECDH-SS + HKDF need a salt or a PartyU nonce.
-  /// ECDH-SS + key wrap does not, since its content key is fresh for every message.
+  /// RFC 9053 §6.1.2 and §6.3.1: direct+HKDF and ECDH-SS + HKDF need a salt or a PartyU nonce. ECDH-SS + key wrap does not, since its content key is fresh for every message.
   var needsSaltOrNonce: Bool {
     switch self {
     case .keyDerivation, .keyAgreement(true, nil): true
@@ -48,9 +46,7 @@ enum RecipientFamily: Hashable {
     }
   }
 
-  /// Whether the recipient wraps a content or MAC key that is fresh for the message and that every
-  /// recipient carries. The other families give the key, so their recipient is the only one
-  /// (RFC 9052 §8.5.1, §8.5.4).
+  /// Whether the recipient wraps a content or MAC key that is fresh for the message and that every recipient carries. The other families give the key, so their recipient is the only one (RFC 9052 §8.5.1, §8.5.4).
   var wrapsKey: Bool {
     switch self {
     case .keyWrap, .keyAgreement(_, _?): true
@@ -78,8 +74,7 @@ enum RecipientFamily: Hashable {
 }
 
 extension COSEAlgorithm {
-  /// The family of direct and of the 15 recipient algorithms of RFC 9053 §6; `nil` for every other
-  /// algorithm, such as HKDF-AES (-12, -13), RSA-OAEP or a content algorithm.
+  /// The family of direct and of the 15 recipient algorithms of RFC 9053 §6; `nil` for every other algorithm, such as HKDF-AES (-12, -13), RSA-OAEP or a content algorithm.
   var recipientFamily: RecipientFamily? {
     switch self {
     case .direct: .direct
@@ -97,8 +92,7 @@ extension COSEAlgorithm {
     }
   }
 
-  /// The MAC key length in bytes of an HMAC that a recipient carries: the hash output, which a
-  /// derived key must match (RFC 9053 §3.1); `nil` for every other algorithm.
+  /// The MAC key length in bytes of an HMAC that a recipient carries: the hash output, which a derived key must match (RFC 9053 §3.1); `nil` for every other algorithm.
   var macKeyLength: Int? {
     switch self {
     case .hmacSHA256Truncated64, .hmacSHA256: 32
@@ -108,8 +102,7 @@ extension COSEAlgorithm {
     }
   }
 
-  /// The key-encryption key length in bytes of A128KW, A192KW and A256KW (RFC 9053 §6.2.1); `nil`
-  /// for every other algorithm.
+  /// The key-encryption key length in bytes of A128KW, A192KW and A256KW (RFC 9053 §6.2.1); `nil` for every other algorithm.
   var keyWrapLength: Int? {
     switch self {
     case .a128KW: 16
@@ -120,26 +113,21 @@ extension COSEAlgorithm {
   }
 }
 
-/// One recipient of a COSE_Encrypt or COSE_Mac as `decrypt(recipientAt:)` and
-/// `verify(recipientAt:)` read it: every check that public data decides is done, and the key has
-/// not been asked.
+/// One recipient of a COSE_Encrypt or COSE_Mac as `decrypt(recipientAt:)` and `verify(recipientAt:)` read it: every check that public data decides is done, and the key has not been asked.
 struct RecipientReading {
   let recipient: COSERecipient
   let algorithm: COSEAlgorithm
   let family: RecipientFamily
-  /// The `alg` of the layer the recovered key serves, the content or MAC `alg`, and its key length
-  /// in bytes.
+  /// The `alg` of the layer the recovered key serves, the content or MAC `alg`, and its key length in bytes.
   let layerAlgorithm: COSEAlgorithm
   let keyLength: Int
-  /// The salt and the COSE_KDF_Context fields, headers and `kdfContext` merged; for the families
-  /// that read them.
+  /// The salt and the COSE_KDF_Context fields, headers and `kdfContext` merged; for the families that read them.
   let salt: Data?
   let parties: COSEKDFContext
   /// The checked peer key of ECDH: the ephemeral key, or the sender's static key.
   let peer: COSEKey?
 
-  /// Reads `recipients[index]` for a layer under `layerAlgorithm`, whose key is `keyLength` bytes,
-  /// in a COSE_Mac when `inMAC` is set.
+  /// Reads `recipients[index]` for a layer under `layerAlgorithm`, whose key is `keyLength` bytes, in a COSE_Mac when `inMAC` is set.
   init(
     _ recipients: [COSERecipient],
     at index: Int,
@@ -197,8 +185,7 @@ struct RecipientReading {
     self.peer = peer
   }
 
-  /// The content or MAC key: asks `key` for what the family needs and runs
-  /// the family. A wrapped key that does not unwrap throws `failure`.
+  /// The content or MAC key: asks `key` for what the family needs and runs the family. A wrapped key that does not unwrap throws `failure`.
   func recoveredKey(using key: some COSERecipientKey, operation: COSEKeyOperation, failure: COSEError) throws(COSEError) -> SymmetricKey {
     let wrapped = recipient.ciphertext ?? Data()
     switch family {
@@ -220,9 +207,7 @@ struct RecipientReading {
     }
   }
 
-  /// `length` bytes of HKDF over `secret` for the layer whose `alg` is `layer`, the AlgorithmID of
-  /// COSE_KDF_Context (RFC 9053 §5.2): the content or MAC `alg` for a direct family, the key wrap
-  /// `alg` for ECDH + key wrap.
+  /// `length` bytes of HKDF over `secret` for the layer whose `alg` is `layer`, the AlgorithmID of COSE_KDF_Context (RFC 9053 §5.2): the content or MAC `alg` for a direct family, the key wrap `alg` for ECDH + key wrap.
   private func derivedKey(from secret: SymmetricKey, for layer: COSEAlgorithm, length: Int) throws(COSEError) -> SymmetricKey {
     try RecipientKDF.deriveKey(
       from: secret,
@@ -282,8 +267,7 @@ struct RecipientReading {
     }
   }
 
-  /// Whether a PartyU nonce counts for the MUST of RFC 9053 §6.1.2 and §6.3.1: an integer, or a
-  /// byte string of at least one byte. An empty one derives the same key as none.
+  /// Whether a PartyU nonce counts for the MUST of RFC 9053 §6.1.2 and §6.3.1: an integer, or a byte string of at least one byte. An empty one derives the same key as none.
   static func isNonEmptyNonce(_ value: CBORValue?) -> Bool {
     switch value {
     case .bytes(let bytes)?: !bytes.isEmpty
@@ -292,8 +276,7 @@ struct RecipientReading {
     }
   }
 
-  /// The COSE_KDF_Context fields of the headers, in either bucket, and of `context` together. A
-  /// field that both give must be equal; one that neither gives stays `nil`.
+  /// The COSE_KDF_Context fields of the headers, in either bucket, and of `context` together. A field that both give must be equal; one that neither gives stays `nil`.
   static func parties(_ headers: COSEHeaders, _ context: COSEKDFContext) throws(COSEError) -> COSEKDFContext {
     func agreed<Value: Equatable>(_ label: COSELabel, _ found: Value?, _ given: Value?) throws(COSEError) -> Value? {
       if let found, let given, found != given { throw .invalidFormat("Header \(label) does not match kdfContext") }
@@ -312,9 +295,7 @@ struct RecipientReading {
   }
 }
 
-/// The content key that a recipient carries, as `ContentEncryption.open` takes it: it has no
-/// Base IV, and it is recovered from `key` only when `open` decrypts, once the nonce
-/// and the ciphertext have passed their checks.
+/// The content key that a recipient carries, as `ContentEncryption.open` takes it: it has no Base IV, and it is recovered from `key` only when `open` decrypts, once the nonce and the ciphertext have passed their checks.
 struct RecipientContentKey<Key: COSERecipientKey>: COSEContentKey {
   let reading: RecipientReading
   let key: Key
@@ -334,29 +315,22 @@ struct RecipientContentKey<Key: COSERecipientKey>: COSEContentKey {
 struct RecipientRandomness: Sendable {
   /// The content or MAC key that the recipients wrap; `nil` draws a fresh one for the message.
   var contentKey: SymmetricKey?
-  /// The secret scalar of the ephemeral key of ECDH-ES, one for every recipient of the message;
-  /// `nil` draws a fresh key for each.
+  /// The secret scalar of the ephemeral key of ECDH-ES, one for every recipient of the message; `nil` draws a fresh key for each.
   var ephemeralScalar: Data?
-  /// The salt of a recipient that needs one and has neither a salt nor a PartyU nonce; `nil`
-  /// draws a fresh one as long as the hash output, and an empty one writes none.
+  /// The salt of a recipient that needs one and has neither a salt nor a PartyU nonce; `nil` draws a fresh one as long as the hash output, and an empty one writes none.
   var salt: Data?
 }
 
-/// One recipient that `encrypt(…recipients:)` or `authenticate(…recipients:)` writes, once every
-/// check of its headers is done; no key has been asked.
+/// One recipient that `encrypt(…recipients:)` or `authenticate(…recipients:)` writes, once every check of its headers is done; no key has been asked.
 struct RecipientWriting {
   let distribution: COSEKeyDistribution
   let family: RecipientFamily
-  /// The COSE_KDF_Context fields of the caller's headers and `kdfContext` together, as the
-  /// receiver merges them; for the families that read them.
+  /// The COSE_KDF_Context fields of the caller's headers and `kdfContext` together, as the receiver merges them; for the families that read them.
   let parties: COSEKDFContext
   /// Whether the recipient needs a salt and the caller gave neither a salt nor a PartyU nonce.
   let needsSalt: Bool
 
-  /// Checks `distribution`: an algorithm of its family, no `ephemeral key` of the caller's, the
-  /// salt, PartyU and PartyV headers as the receiver reads them and no empty salt, no header of the
-  /// caller's that clashes with `alg` or `kid`, no `static key` with `d`, and `senderKey` for
-  /// ECDH-SS only.
+  /// Checks `distribution`: an algorithm of its family, no `ephemeral key` of the caller's, the salt, PartyU and PartyV headers as the receiver reads them and no empty salt, no header of the caller's that clashes with `alg` or `kid`, no `static key` with `d`, and `senderKey` for ECDH-SS only.
   init(_ distribution: COSEKeyDistribution) throws(COSEError) {
     let algorithm = distribution.algorithm
     guard let family = algorithm.recipientFamily, family.takes(distribution.method) else { throw .unsupportedAlgorithm(algorithm) }
@@ -388,18 +362,13 @@ struct RecipientWriting {
     }
   }
 
-  /// The recipient key of ECDH, checked as the receiver checks a peer key; `nil` for the other
-  /// families.
+  /// The recipient key of ECDH, checked as the receiver checks a peer key; `nil` for the other families.
   func validatedPeer() throws(COSEError) -> COSEKey? {
     guard case .keyAgreement(let recipientKey, _) = distribution.method else { return nil }
     return try RecipientKeyAgreement.validatedPeer(recipientKey, algorithm: distribution.algorithm)
   }
 
-  /// The recipients of a new message whose layer is under `layerAlgorithm` with a key of
-  /// `keyLength` bytes, and that key: the one a lone direct, direct+HKDF or direct ECDH recipient
-  /// gives, or else a fresh one that every recipient wraps. `operation` is `encrypt` or
-  /// `MAC create`. The headers and the ECDH recipient key of every recipient are checked before
-  /// any key is asked.
+  /// The recipients of a new message whose layer is under `layerAlgorithm` with a key of `keyLength` bytes, and that key: the one a lone direct, direct+HKDF or direct ECDH recipient gives, or else a fresh one that every recipient wraps. `operation` is `encrypt` or `MAC create`. The headers and the ECDH recipient key of every recipient are checked before any key is asked.
   static func seal(
     _ distributions: [COSEKeyDistribution],
     layerAlgorithm: COSEAlgorithm,
@@ -421,8 +390,7 @@ struct RecipientWriting {
     return (written[0].key, written.map(\.recipient))
   }
 
-  /// The recipient, and the key it carries: the one a direct family gives, or `contentKey`, which
-  /// the other families wrap. `peer` is what ``validatedPeer()`` returned.
+  /// The recipient, and the key it carries: the one a direct family gives, or `contentKey`, which the other families wrap. `peer` is what ``validatedPeer()`` returned.
   private func written(
     layerAlgorithm: COSEAlgorithm,
     keyLength: Int,
@@ -446,8 +414,7 @@ struct RecipientWriting {
       }
     }
     let headers = try headers(ephemeralKey: ephemeralKey, randomness: randomness)
-    /// `length` bytes of HKDF over `secret` for the layer whose `alg` is `layer`, as
-    /// `RecipientReading` derives them.
+    /// `length` bytes of HKDF over `secret` for the layer whose `alg` is `layer`, as `RecipientReading` derives them.
     func derivedKey(from secret: SymmetricKey, for layer: COSEAlgorithm, length: Int) throws(COSEError) -> SymmetricKey {
       try RecipientKDF.deriveKey(
         from: secret,
@@ -479,11 +446,7 @@ struct RecipientWriting {
     return (given, COSERecipient(headers: headers, ciphertext: Data()))
   }
 
-  /// The recipient's headers, in the order of the cose-wg vectors. The protected header starts
-  /// with `alg` for direct+HKDF and ECDH, since COSE_KDF_Context covers it, and goes on with the
-  /// caller's. The unprotected header starts with `alg` for direct and key wrap, whose protected
-  /// header is empty (RFC 9052 §8.5.1, §8.5.2), or with `ephemeralKey` for ECDH-ES, and goes on
-  /// with the caller's, a salt as long as the hash output when the recipient needs one, and `kid`.
+  /// The recipient's headers, in the order of the cose-wg vectors. The protected header starts with `alg` for direct+HKDF and ECDH, since COSE_KDF_Context covers it, and goes on with the caller's. The unprotected header starts with `alg` for direct and key wrap, whose protected header is empty (RFC 9052 §8.5.1, §8.5.2), or with `ephemeralKey` for ECDH-ES, and goes on with the caller's, a salt as long as the hash output when the recipient needs one, and `kid`.
   func headers(ephemeralKey: COSEKey?, randomness: RecipientRandomness) throws(COSEError) -> COSEHeaders {
     let algorithm: CBORMap = [COSELabel.algorithm.cborValue: distribution.algorithm.cborValue]
     var protected = family.readsKDFHeaders ? algorithm : CBORMap()

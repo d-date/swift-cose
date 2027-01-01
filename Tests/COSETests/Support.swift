@@ -57,8 +57,7 @@ func externalAAD(_ json: JSON) -> Data {
   (json["external"] as? String).map(hex) ?? Data()
 }
 
-/// The COSE_Key of a cose-wg JWK. With `publicOnly`, an EC or OKP key leaves out `d`, as a peer
-/// key of ECDH must (RFC 9053 §6.3.1): the vectors give every key with its `d`.
+/// The COSE_Key of a cose-wg JWK. With `publicOnly`, an EC or OKP key leaves out `d`, as a peer key of ECDH must (RFC 9053 §6.3.1): the vectors give every key with its `d`.
 func coseKey(fromJWK jwk: JSON, publicOnly: Bool = false) throws -> COSEKey {
   let id = (jwk["kid"] as? String).map { Data($0.utf8) }
   func bytes(_ name: String) -> Data? {
@@ -76,8 +75,7 @@ func coseKey(fromJWK jwk: JSON, publicOnly: Bool = false) throws -> COSEKey {
   }
 }
 
-/// A recipient key that counts its calls and hands over `secret` for every symmetric algorithm.
-/// It does no key agreement.
+/// A recipient key that counts its calls and hands over `secret` for every symmetric algorithm. It does no key agreement.
 struct CountingRecipientKey: COSERecipientKey {
   final class Calls: @unchecked Sendable {
     var count = 0
