@@ -302,7 +302,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     }
   }
 
-  @Test func encryptedA5IsStructureOnly() throws {
+  @Test func encryptedA5IsReadAsItsStructure() throws {
     let cwt = try CWT(decoding: vector("encrypted"))
     guard case .encrypt0(let message) = cwt else {
       Issue.record("not Encrypt0")
@@ -317,7 +317,8 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
   }
 
   /// A.5 and A.6 are AES-CCM-16-64-128, which this package does not decrypt, so their plaintext
-  /// is not checked here. Their key refuses them before it is used.
+  /// is not checked here. `decrypt` refuses alg 10 before the key is used, so a COSE_Key and a
+  /// bare key fail alike.
   @Test func encryptedA5AndNestedA6AreRefusedAsAESCCM() throws {
     let key = try COSEKey(decoding: vector("symmetric128Key"))
     for name in ["encrypted", "nested"] {
