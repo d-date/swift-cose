@@ -113,7 +113,7 @@ extension COSEKey {
   /// Throws ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does. When it is used, the content
   /// key throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `encrypt` or `decrypt` for
   /// the call, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`, and what
-  /// ``SymmetricKey`` throws, for example ``COSEError/invalidKey(_:)`` for a `k` of another length
+  /// `SymmetricKey` throws, for example ``COSEError/invalidKey(_:)`` for a `k` of another length
   /// than the algorithm's key.
   public func contentKey() throws(COSEError) -> any COSEContentKey {
     let key = try symmetricKey()

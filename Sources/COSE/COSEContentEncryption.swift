@@ -10,7 +10,7 @@ import Crypto
 /// Encrypts and decrypts COSE content with an AEAD algorithm (RFC 9052 §5.3, RFC 9053 §4).
 /// Conform a type from any package, such as a key held in hardware, to plug it in.
 ///
-/// ``SymmetricKey`` conforms, and ``COSEKey/contentKey()`` returns one bound by the key's `alg`,
+/// `SymmetricKey` conforms, and ``COSEKey/contentKey()`` returns one bound by the key's `alg`,
 /// `key_ops` and Base IV. `encrypt` and `decrypt` of ``COSEEncrypt0`` and ``COSEEncrypt`` hand a
 /// conforming key only A128GCM, A192GCM, A256GCM or ChaCha20/Poly1305, with a 12-byte nonce, and
 /// the ciphertext carries the 16-byte tag at its end.
