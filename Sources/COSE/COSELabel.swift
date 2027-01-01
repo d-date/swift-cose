@@ -23,4 +23,13 @@ public struct COSELabel: COSEIdentifier {
   public static let iv: COSELabel = 5
   /// `Partial IV` (6), combined with the key's Base IV (RFC 9052 §3.1). It excludes `IV`.
   public static let partialIV: COSELabel = 6
+  /// `counter signature` (7), one RFC 8152 countersignature or an array of them, in the
+  /// unprotected header. RFC 9338 deprecates it for ``countersignatureV2``.
+  public static let countersignatureV1: COSELabel = 7
+  /// `Countersignature version 2` (11), one ``COSECountersignature`` or an array of them, in the
+  /// unprotected header (RFC 9338 §2).
+  public static let countersignatureV2: COSELabel = 11
+  /// `Countersignature0 version 2` (12), an abbreviated countersignature: the bare signature, in
+  /// the unprotected header (RFC 9338 §3.2).
+  public static let countersignature0V2: COSELabel = 12
 }
