@@ -6,7 +6,7 @@ COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), updated by [RFC 9338](
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/d-date/swift-cose.git", from: "1.0.0"),
+  .package(url: "https://github.com/d-date/swift-cose.git", from: "1.1.0"),
 ],
 targets: [
   .target(name: "App", dependencies: [.product(name: "COSE", package: "swift-cose")]),
@@ -140,7 +140,7 @@ The public API exposes swift-cbor types such as `CBORValue` and `CBORMap`, so a 
 
 The public API also exposes swift-crypto types: the key conformances such as `P256.Signing.PrivateKey: COSESigner` and `SymmetricKey: COSEAuthenticator`, the `COSEKey.init(_:)` initializers that take swift-crypto keys, `p256PublicKey()` and the other key accessors, and the `MLDSA65` and `MLDSA87` keys. Package.swift requires swift-crypto `from: "5.0.0"`. A new swift-crypto major whose types stay compatible is taken in a minor release that widens this range. One that breaks them means a major release of swift-cose.
 
-A patch release never raises the Swift tools version or a minimum platform version. A minor release can, and its release notes say so.
+A patch release never raises the Swift tools version, a minimum platform version or the minimum version of a dependency. A minor release can, and its release notes say so.
 
 ## License
 
