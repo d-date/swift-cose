@@ -135,6 +135,12 @@ private struct AcceptsAnything: COSEVerifier {
   func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool { true }
 }
 
+private struct NeverVerifies: COSEVerifier {
+  func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
+    throw .invalidKey("verifier called")
+  }
+}
+
 /// The `Countersign_structure` that ``COSECountersignable/verifyCountersignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:options:)``
 /// checks the countersignature at `index` over.
 private func toBeSigned(_ target: some COSECountersignable, at index: Int = 0, v1: Bool = false) throws -> Data {
@@ -458,8 +464,22 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
       let target = try COSESign1.sign(payload: payload, protected: protected, using: key)
       #expect(throws: error) { try target.verifyCountersignature(good, using: AcceptsAnything()) }
       #expect(throws: error) { try target.verifyV1Countersignature(good, using: AcceptsAnything()) }
+      // Such a target is not countersigned, since the verifiers would refuse the result, and its
+      // abbreviated countersignature is refused before the verifier runs.
+      #expect(throws: error) { try target.countersigned(using: NeverCalled()) }
+      if protected[12] == nil {
+        #expect(throws: error) { try target.countersignedAbbreviated(using: NeverCalled()) }
+        let abbreviated = try COSESign1.sign(payload: payload, protected: protected, unprotected: [12: .bytes(Data(count: 64))], using: key)
+        #expect(throws: error) { try abbreviated.verifyAbbreviatedCountersignature(using: NeverVerifies(), algorithm: .eddsa) }
+      } else {
+        #expect(throws: COSEError.invalidFormat("The structure already has an abbreviated countersignature")) {
+          try target.countersignedAbbreviated(using: NeverCalled())
+        }
+        #expect(throws: error) { try target.verifyAbbreviatedCountersignature(using: NeverVerifies(), algorithm: .eddsa) }
+      }
     }
     try message.verifyCountersignature(good, using: AcceptsAnything())
+    try message.countersignedAbbreviated(using: key).verifyAbbreviatedCountersignature(using: AcceptsAnything(), algorithm: .eddsa)
   }
 
   @Test func label11HoldsOneUntaggedCountersignatureOrANonEmptyArray() throws {

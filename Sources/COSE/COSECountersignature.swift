@@ -145,8 +145,9 @@ extension COSECountersignable {
   /// puts it there.
   ///
   /// Throws ``COSEError/invalidFormat(_:)`` for a label 11 that ``countersignatures(options:)``
-  /// refuses, a countersignature label (7, 11 or 12) in `protected`, an `alg` that is not the
-  /// signer's, headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, or content that
+  /// refuses, a countersignature label (7, 11 or 12) in `protected` or in this structure's
+  /// protected header, an `alg` that is not the signer's, headers that
+  /// ``COSEHeaders/init(protected:unprotected:)`` refuses, or content that
   /// ``countersignedContent(detachedPayload:)`` refuses; and, once those pass, whatever the signer
   /// throws: ``COSEError/invalidKey(_:)`` for the swift-crypto signers.
   ///
@@ -166,6 +167,7 @@ extension COSECountersignable {
     using signer: some COSESigner
   ) throws(COSEError) -> Self {
     let existing = try countersignatures(under: .countersignatureV2, options: CBORDecodingOptions()).list
+    try headers.protected.requireNoCountersignature()
     try protected.requireNoCountersignature()
     let signHeaders = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let content = try countersignedContent(detachedPayload: detachedPayload)
@@ -211,15 +213,17 @@ extension COSECountersignable {
   /// `Countersign_structure` has no `sign_protected` (RFC 9338 §3.3). go-cose writes an empty one,
   /// as the cose-wg/Examples vectors for label 9 do, so neither verifies the other's.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` when label 12 is already there, in either bucket, or
-  /// for content that ``countersignedContent(detachedPayload:)`` refuses; and, once those pass,
-  /// whatever the signer throws.
+  /// Throws ``COSEError/invalidFormat(_:)`` when label 12 is already there, in either bucket, for
+  /// label 7 or 11 in this structure's protected header, or for content that
+  /// ``countersignedContent(detachedPayload:)`` refuses; and, once those pass, whatever the signer
+  /// throws.
   public func countersignedAbbreviated(
     externalAAD: Data = Data(),
     detachedPayload: Data? = nil,
     using signer: some COSESigner
   ) throws(COSEError) -> Self {
     guard headers[.countersignature0V2] == nil else { throw .invalidFormat("The structure already has an abbreviated countersignature") }
+    try headers.protected.requireNoCountersignature()
     let content = try countersignedContent(detachedPayload: detachedPayload)
     let message = COSEStructure.countersignature(
       bodyProtectedBytes: headers.signedProtectedBytes,
@@ -316,8 +320,8 @@ extension COSECountersignable {
   /// algorithm and no key, so both come from the context the caller shares with the signer.
   ///
   /// Throws, in this order: ``COSEError/invalidFormat(_:)`` when there is no label 12, for one that
-  /// ``abbreviatedCountersignature()`` refuses, or for content that
-  /// ``countersignedContent(detachedPayload:)`` refuses;
+  /// ``abbreviatedCountersignature()`` refuses, for label 7 or 11 in this structure's protected
+  /// header, or for content that ``countersignedContent(detachedPayload:)`` refuses;
   /// ``COSEError/criticalHeaderNotUnderstood(_:)`` for this structure's `crit`; and
   /// ``COSEError/unsupportedAlgorithm(_:)`` for an `algorithm` the verifier refuses.
   public func verifyAbbreviatedCountersignature(
@@ -328,6 +332,7 @@ extension COSECountersignable {
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) {
     guard let signature = try abbreviatedCountersignature() else { throw .invalidFormat("The structure has no abbreviated countersignature") }
+    try headers.protected.requireNoCountersignature()
     let content = try countersignedContent(detachedPayload: detachedPayload)
     try headers.requireUnderstood(understoodCriticalLabels)
     let message = COSEStructure.countersignature(
