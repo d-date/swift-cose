@@ -3,8 +3,7 @@ import Testing
 
 @testable import COSE
 
-/// Known answers for the RFC 9054 hashes. The patterned rows are the bytes
-/// `(i * 7 + 3) & 0xFF`, with digests from Python's hashlib at block-size edges.
+/// Known answers for the RFC 9054 hashes. The patterned rows are the bytes `(i * 7 + 3) & 0xFF`, with digests from Python's hashlib at block-size edges.
 @Suite struct HashTests {
   static func pattern(_ count: Int) -> Data {
     Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 3) })

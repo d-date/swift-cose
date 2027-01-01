@@ -68,8 +68,7 @@ enum SHA512t256 {
   @inline(__always)
   private static func rotr(_ x: UInt64, _ n: UInt64) -> UInt64 { x &>> n | x &<< (64 - n) }
 
-  /// One round on the working variables, written for the names to rotate by position so that
-  /// the eight-round body below needs no register moves.
+  /// One round on the working variables, written for the names to rotate by position so that the eight-round body below needs no register moves.
   @inline(__always)
   private static func round(
     _ a: UInt64,
@@ -98,8 +97,7 @@ enum SHA512t256 {
     return value
   }
 
-  /// Sixteen schedule words rolling through `w` while the rounds run, so that the schedule's own
-  /// dependency chain overlaps the rounds' instead of finishing first.
+  /// Sixteen schedule words rolling through `w` while the rounds run, so that the schedule's own dependency chain overlaps the rounds' instead of finishing first.
   private static func compress(
     _ state: UnsafeMutablePointer<UInt64>,
     _ w: UnsafeMutablePointer<UInt64>,

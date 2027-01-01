@@ -18,12 +18,19 @@ extension COSEKey {
   /// AKP `priv`; for ML-DSA the 32-byte seed (RFC 9964 §4).
   public static let akpPrivateLabel: COSELabel = -2
 
-  /// An AKP key (RFC 9964 §3): `pub`, and for a private key `priv`. `alg` is required, since
-  /// the algorithm decides how to read the key. The values are written as given and checked only
-  /// on conversion.
+  /// An AKP key (RFC 9964 §3): `pub`, and for a private key `priv`.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an identifier made
-  /// with `init(uncheckedCBORValue:)` that is neither an integer nor a text string.
+  /// `alg` is required, since the algorithm decides how to read the key. The values are written as given and checked only on conversion.
+  ///
+  /// - Parameters:
+  ///   - algorithm: The `alg`.
+  ///   - pub: The public key `pub`.
+  ///   - priv: The private key `priv`, or `nil` for a public key.
+  ///   - keyID: The `kid`, or `nil` for none.
+  ///   - keyOperations: The `key_ops`, or `nil` for none.
+  ///   - baseIV: The Base IV, or `nil` for none.
+  /// - Returns: The AKP key.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for an empty `keyOperations`, or an identifier made with ``COSEIdentifier/init(uncheckedCBORValue:)`` that is neither an integer nor a text string.
   public static func akp(
     algorithm: COSEAlgorithm,
     pub: Data,
@@ -44,54 +51,79 @@ extension COSEKey {
   }
 
   /// An AKP public key for ML-DSA-65, its `alg` ML-DSA-65.
+  ///
+  /// - Parameters:
+  ///   - key: The public key, written as `pub`.
+  ///   - keyID: The `kid`, or `nil` for none.
+  /// - Throws: As ``akp(algorithm:pub:priv:keyID:keyOperations:baseIV:)`` does.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public init(_ key: MLDSA65.PublicKey, keyID: Data? = nil) throws(COSEError) {
     self = try Self.akp(algorithm: .mldsa65, pub: key.rawRepresentation, keyID: keyID)
   }
 
   /// An AKP public key for ML-DSA-87, its `alg` ML-DSA-87.
+  ///
+  /// - Parameters:
+  ///   - key: The public key, written as `pub`.
+  ///   - keyID: The `kid`, or `nil` for none.
+  /// - Throws: As ``akp(algorithm:pub:priv:keyID:keyOperations:baseIV:)`` does.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public init(_ key: MLDSA87.PublicKey, keyID: Data? = nil) throws(COSEError) {
     self = try Self.akp(algorithm: .mldsa87, pub: key.rawRepresentation, keyID: keyID)
   }
 
   /// An AKP private key for ML-DSA-65, its `alg` ML-DSA-65, with `pub` and the 32-byte seed as `priv`.
+  ///
+  /// - Parameters:
+  ///   - key: The private key.
+  ///   - keyID: The `kid`, or `nil` for none.
+  /// - Throws: As ``akp(algorithm:pub:priv:keyID:keyOperations:baseIV:)`` does.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public init(_ key: MLDSA65.PrivateKey, keyID: Data? = nil) throws(COSEError) {
     self = try Self.akp(algorithm: .mldsa65, pub: key.publicKey.rawRepresentation, priv: key.seedRepresentation, keyID: keyID)
   }
 
   /// An AKP private key for ML-DSA-87, its `alg` ML-DSA-87, with `pub` and the 32-byte seed as `priv`.
+  ///
+  /// - Parameters:
+  ///   - key: The private key.
+  ///   - keyID: The `kid`, or `nil` for none.
+  /// - Throws: As ``akp(algorithm:pub:priv:keyID:keyOperations:baseIV:)`` does.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public init(_ key: MLDSA87.PrivateKey, keyID: Data? = nil) throws(COSEError) {
     self = try Self.akp(algorithm: .mldsa87, pub: key.publicKey.rawRepresentation, priv: key.seedRepresentation, keyID: keyID)
   }
 
-  /// The ML-DSA-65 public key from `pub`. `key_ops` is not checked; ``verifier()`` checks it.
+  /// The ML-DSA-65 public key from `pub`.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` unless the key is AKP with `alg` ML-DSA-65 and a
-  /// 1952-byte `pub` that swift-crypto accepts.
+  /// `key_ops` is not checked; ``verifier()`` checks it.
+  ///
+  /// - Returns: The ML-DSA-65 public key.
+  /// - Throws: ``COSEError/invalidKey(_:)`` unless the key is AKP with `alg` ML-DSA-65 and a 1952-byte `pub` that swift-crypto accepts.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public func mldsa65PublicKey() throws(COSEError) -> MLDSA65.PublicKey {
     let pub = try akpPublic(.mldsa65, size: 1952)
     return try Self.mldsaKey { try MLDSA65.PublicKey(rawRepresentation: pub) }
   }
 
-  /// The ML-DSA-87 public key from `pub`. `key_ops` is not checked; ``verifier()`` checks it.
+  /// The ML-DSA-87 public key from `pub`.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` unless the key is AKP with `alg` ML-DSA-87 and a
-  /// 2592-byte `pub` that swift-crypto accepts.
+  /// `key_ops` is not checked; ``verifier()`` checks it.
+  ///
+  /// - Returns: The ML-DSA-87 public key.
+  /// - Throws: ``COSEError/invalidKey(_:)`` unless the key is AKP with `alg` ML-DSA-87 and a 2592-byte `pub` that swift-crypto accepts.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public func mldsa87PublicKey() throws(COSEError) -> MLDSA87.PublicKey {
     let pub = try akpPublic(.mldsa87, size: 2592)
     return try Self.mldsaKey { try MLDSA87.PublicKey(rawRepresentation: pub) }
   }
 
-  /// Rebuilds the key from the seed in `priv` and checks it against `pub`. `key_ops` is not
-  /// checked; ``signer()`` checks it.
+  /// Rebuilds the key from the seed in `priv` and checks it against `pub`.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` as ``mldsa65PublicKey()`` does, for a `priv` that is not
-  /// a 32-byte seed, or when the seed does not make `pub`.
+  /// `key_ops` is not checked; ``signer()`` checks it.
+  ///
+  /// - Returns: The ML-DSA-65 private key.
+  /// - Throws: ``COSEError/invalidKey(_:)`` as ``mldsa65PublicKey()`` does, for a `priv` that is not a 32-byte seed, or when the seed does not make `pub`.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public func mldsa65PrivateKey() throws(COSEError) -> MLDSA65.PrivateKey {
     let publicKey = try mldsa65PublicKey()
@@ -99,11 +131,12 @@ extension COSEKey {
     return try Self.mldsaKey { try MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: publicKey) }
   }
 
-  /// Rebuilds the key from the seed in `priv` and checks it against `pub`. `key_ops` is not
-  /// checked; ``signer()`` checks it.
+  /// Rebuilds the key from the seed in `priv` and checks it against `pub`.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` as ``mldsa87PublicKey()`` does, for a `priv` that is not
-  /// a 32-byte seed, or when the seed does not make `pub`.
+  /// `key_ops` is not checked; ``signer()`` checks it.
+  ///
+  /// - Returns: The ML-DSA-87 private key.
+  /// - Throws: ``COSEError/invalidKey(_:)`` as ``mldsa87PublicKey()`` does, for a `priv` that is not a 32-byte seed, or when the seed does not make `pub`.
   @available(iOS 26, macOS 26, tvOS 26, watchOS 26, visionOS 26, *)
   public func mldsa87PrivateKey() throws(COSEError) -> MLDSA87.PrivateKey {
     let publicKey = try mldsa87PublicKey()

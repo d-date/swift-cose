@@ -5,8 +5,7 @@ import Crypto
 import Foundation
 import Synchronization
 
-/// Work and error counts of one benchmark, printed to stderr once it has run so that a benchmark
-/// that does nothing, or fails, shows.
+/// Work and error counts of one benchmark, printed to stderr once it has run so that a benchmark that does nothing, or fails, shows.
 final class Tally: Sendable {
   let runs = Atomic(0)
   let work = Atomic(0)
@@ -23,10 +22,7 @@ func fail(_ message: String) -> Never {
   exit(1)
 }
 
-/// Builds a case on first use, inside the benchmark, so that listing benchmarks costs nothing and a
-/// process that runs one benchmark holds the data of that one workload only. Before the first
-/// timed run it checks that the fixture is the one expected, that the workload returns the work
-/// expected, and that a tampered message is refused.
+/// Builds a case on first use, inside the benchmark, so that listing benchmarks costs nothing and a process that runs one benchmark holds the data of that one workload only. Before the first timed run it checks that the fixture is the one expected, that the workload returns the work expected, and that a tampered message is refused.
 final class Lazy {
   let name: String
   let build: () -> Case

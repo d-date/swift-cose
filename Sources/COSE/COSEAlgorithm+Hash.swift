@@ -15,8 +15,7 @@ extension COSEAlgorithm {
   public static let sha256Truncated64: COSEAlgorithm = -15
   /// SHA-256 (-16).
   public static let sha256: COSEAlgorithm = -16
-  /// SHA-512/256 (-17): the SHA-512/t variant with a 256-bit output (FIPS 180-4), not a
-  /// truncated SHA-512.
+  /// SHA-512/256 (-17): the SHA-512/t variant with a 256-bit output (FIPS 180-4), not a truncated SHA-512.
   public static let sha512Truncated256: COSEAlgorithm = -17
   /// SHAKE128 with a 256-bit output.
   public static let shake128: COSEAlgorithm = -18
@@ -42,11 +41,14 @@ extension COSEAlgorithm {
     }
   }
 
-  /// RFC 9054 marks SHA-1 and SHA-256/64 "Filter Only": they select among
-  /// candidates and must not be the only thing that establishes identity.
+  /// RFC 9054 marks SHA-1 and SHA-256/64 "Filter Only": they select among candidates and must not be the only thing that establishes identity.
   public var isFilterOnly: Bool { int64Value == -14 || int64Value == -15 }
 
   /// The digest of `data` under this RFC 9054 hash algorithm.
+  ///
+  /// - Parameter data: The bytes to hash.
+  /// - Returns: The digest.
+  /// - Throws: ``COSEError/unsupportedAlgorithm(_:)`` when this algorithm is not an RFC 9054 hash.
   public func digest(of data: some ContiguousBytes) throws(COSEError) -> Data {
     guard let id = int64Value, isHash else { throw .unsupportedAlgorithm(self) }
     return data.withUnsafeBytes { bytes -> Data in

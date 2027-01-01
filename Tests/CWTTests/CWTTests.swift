@@ -25,8 +25,7 @@ private let vectors: [String: String] = {
 private func vector(_ name: String) -> Data { hex(vectors[name]!) }
 
 private let signingKey = try! COSEKey(decoding: vector("ecdsaP256Key"))
-/// The RFC 8392 MAC examples use HMAC 256/64, which only a key bound to it accepts by default.
-/// The A.2.2 key's bytes say alg 10 (AES-CCM-16-64-128) where its diagnostic says 4 (RFC 8392 erratum 8655), so it is rewrapped.
+/// The RFC 8392 MAC examples use HMAC 256/64, which only a key bound to it accepts by default. The A.2.2 key's bytes say alg 10 (AES-CCM-16-64-128) where its diagnostic says 4 (RFC 8392 erratum 8655), so it is rewrapped.
 private let macKey = try! COSEKey.symmetric(COSEKey(decoding: vector("symmetric256Key")).symmetricKey(), algorithm: .hmacSHA256Truncated64).authenticator()
 
 /// Inside the validity window of the RFC examples (nbf 1443944944, exp 1444064944).
@@ -316,9 +315,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: CWTError.self) { try cwt.verifiedContent(using: .authentication(macKey)) }
   }
 
-  /// A.5 and A.6 are AES-CCM-16-64-128, which this package does not decrypt, so their plaintext
-  /// is not checked here. `decrypt` refuses alg 10 before the key is used, so a COSE_Key and a
-  /// bare key fail alike.
+  /// A.5 and A.6 are AES-CCM-16-64-128, which this package does not decrypt, so their plaintext is not checked here. `decrypt` refuses alg 10 before the key is used, so a COSE_Key and a bare key fail alike.
   @Test func encryptedA5AndNestedA6AreRefusedAsAESCCM() throws {
     let key = try COSEKey(decoding: vector("symmetric128Key"))
     for name in ["encrypted", "nested"] {
@@ -640,8 +637,7 @@ private typealias Verifier = CWT.Verifier
 
 /// Encrypted CWTs (RFC 8392 §7), checked with `Verifier.decryption` and, nested, `Verifier.layers`.
 @Suite struct EncryptedCWTTests {
-  /// The `k` of the A.2.1 key. Its COSE_Key names AES-CCM-16-64-128, which this package does not
-  /// decrypt, so the A.1 claims go under A128GCM with the same bytes.
+  /// The `k` of the A.2.1 key. Its COSE_Key names AES-CCM-16-64-128, which this package does not decrypt, so the A.1 claims go under A128GCM with the same bytes.
   private let key = try! COSEKey(decoding: vector("symmetric128Key")).symmetricKey()
   private let otherKey = SymmetricKey(data: Data(repeating: 1, count: 16))
   /// The first 12 bytes of the A.5 IV.
@@ -652,8 +648,7 @@ private typealias Verifier = CWT.Verifier
   private let issuer = "coap://as.example.com"
   private let audience = "coap://light.example.com"
 
-  /// Expects `body` to throw `expected`. Messages are not API, so only the case of an
-  /// `invalidFormat` or `invalidKey` is compared.
+  /// Expects `body` to throw `expected`. Messages are not API, so only the case of an `invalidFormat` or `invalidKey` is compared.
   private func expect(_ body: () throws -> Any, throws expected: CWTError, sourceLocation: SourceLocation = #_sourceLocation) {
     func withoutMessage(_ error: CWTError) -> CWTError {
       switch error {
