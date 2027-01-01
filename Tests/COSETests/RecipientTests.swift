@@ -51,3 +51,12 @@ import Testing
     }
   }
 }
+
+/// The helpers that read the cose-wg/Examples vectors.
+@Suite struct VectorSupportTests {
+  @Test(arguments: [("Ed25519", COSECurve.ed25519), ("Ed448", .ed448), ("X25519", .x25519)])
+  func aJWKKeepsItsOKPCurve(name: String, curve: COSECurve) throws {
+    let key = try coseKey(fromJWK: ["kty": "OKP", "crv": name, "x_hex": "7FFE91F5F932DAE92BE603F55FAC0F4C4C9328906EE550EDCB7F6F7626EBC07E"])
+    #expect(key.curve == curve)
+  }
+}

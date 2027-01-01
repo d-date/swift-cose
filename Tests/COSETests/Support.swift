@@ -62,17 +62,12 @@ func coseKey(fromJWK jwk: JSON) throws -> COSEKey {
   func bytes(_ name: String) -> Data? {
     (jwk[name] as? String).map(base64URL) ?? (jwk[name + "_hex"] as? String).map(hex)
   }
+  let curves: [String: COSECurve] = ["P-256": .p256, "P-384": .p384, "P-521": .p521, "X25519": .x25519, "X448": .x448, "Ed25519": .ed25519, "Ed448": .ed448]
   switch jwk["kty"] as! String {
   case "EC":
-    let curve: COSECurve =
-      switch jwk["crv"] as! String {
-      case "P-256": .p256
-      case "P-384": .p384
-      default: .p521
-      }
-    return try .ec2(curve: curve, x: bytes("x")!, y: .coordinate(bytes("y")!), d: bytes("d"), keyID: id)
+    return try .ec2(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, y: .coordinate(bytes("y")!), d: bytes("d"), keyID: id)
   case "OKP":
-    return try .okp(curve: jwk["crv"] as! String == "Ed25519" ? .ed25519 : .ed448, x: bytes("x")!, d: bytes("d"), keyID: id)
+    return try .okp(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, d: bytes("d"), keyID: id)
   default:
     return try .symmetric(SymmetricKey(data: bytes("k")!), keyID: id)
   }
