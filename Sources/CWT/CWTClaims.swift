@@ -118,8 +118,9 @@ public struct CWTClaims: Hashable, Sendable {
 
   /// The audience as a list, whether it was written as one string or an array.
   /// Setting one audience writes a string, several write an array, and an empty list
-  /// removes the claim as `nil` does, which leaves the token valid for any audience: check a
-  /// computed list for emptiness before assigning it. An empty `aud` array is refused when read.
+  /// removes the claim as `nil` does. RFC 7519 §4.1.3 lets any recipient accept a token without
+  /// `aud`, though ``validateAudience(_:)`` refuses one, so check a computed list for emptiness
+  /// before assigning it. An empty `aud` array is refused when read.
   public var audience: [String]? {
     get {
       switch map[3] {
@@ -200,6 +201,29 @@ public struct CWTClaims: Hashable, Sendable {
     if let raw = map[5] {
       guard let notBefore = CWTNumericDate(cbor: raw), seconds + slack >= notBefore.secondsSinceEpoch else { throw .notYetValid }
     }
+  }
+
+  /// Checks that `iss` is `issuer`. The two are compared as UTF-8 bytes, so case counts and no
+  /// Unicode or URI normalisation is applied (RFC 7519 §2, StringOrURI). A missing `iss` fails.
+  ///
+  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// Throws ``CWTError/issuerMismatch``.
+  public func validateIssuer(_ issuer: String) throws(CWTError) {
+    guard map[1] == .text(issuer) else { throw .issuerMismatch }
+  }
+
+  /// Checks that `aud` is `audience`, or an array that holds it at any position, compared as
+  /// ``validateIssuer(_:)`` compares. A missing `aud` fails.
+  ///
+  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
+  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// Throws ``CWTError/audienceMismatch``.
+  public func validateAudience(_ audience: String) throws(CWTError) {
+    let expected = CBORValue.text(audience)
+    guard map[3] == expected || map[3]?.arrayValue?.contains(expected) == true else { throw .audienceMismatch }
   }
 
   private mutating func replace(_ key: CBORValue, _ value: CBORValue?) {
