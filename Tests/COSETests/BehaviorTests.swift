@@ -734,24 +734,47 @@ private struct OutsideKey: COSESigner, COSEVerifier {
   }
 
   @Test func aCoordinateThatDoesNotMatchDIsRefused() throws {
-    let key = P256.Signing.PrivateKey()
-    var x = Data(key.publicKey.rawRepresentation.prefix(32))
-    x[0] ^= 1
-    var y = Data(key.publicKey.rawRepresentation.suffix(32))
-    y[31] ^= 1
-    let wrongX = try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(x), -4: .bytes(key.rawRepresentation)])
-    let wrongY = try COSEKey(parameters: [1: 2, -1: 1, -3: .bytes(y), -4: .bytes(key.rawRepresentation)])
-    for key in [wrongX, wrongY] {
-      expectInvalidKey { try key.p256PublicKey() }
-      expectInvalidKey { try key.verifier() }
+    for curve in [COSECurve.p256, .p384, .p521] {
+      let (d, publicKey) = Self.keyPair(on: curve)
+      let size = publicKey.count / 2
+      var x = Data(publicKey.prefix(size))
+      x[0] ^= 1
+      var y = Data(publicKey.suffix(size))
+      let odd = y[size - 1] & 1 == 1
+      y[size - 1] ^= 1
+      for (label, value): (CBORValue, CBORValue) in [(-2, .bytes(x)), (-3, .bytes(y)), (-3, .bool(!odd))] {
+        let key = try COSEKey(parameters: [1: 2, -1: curve.cborValue, label: value, -4: .bytes(d)])
+        expectInvalidKey { try Self.publicKey(of: key) }
+        expectInvalidKey { try key.verifier() }
+      }
     }
+  }
+
+  /// A key with both coordinates still verifies with them, even when its `d` is another key's.
+  @Test func aKeyWithItsCoordinatesKeepsThem() throws {
+    let p256 = P256.Signing.PrivateKey()
+    let ed25519 = Curve25519.Signing.PrivateKey()
+    let ec2 = try COSEKey.ec2(
+      curve: .p256,
+      x: Data(p256.publicKey.rawRepresentation.prefix(32)),
+      y: .coordinate(Data(p256.publicKey.rawRepresentation.suffix(32))),
+      d: P256.Signing.PrivateKey().rawRepresentation
+    )
+    let okp = try COSEKey.okp(curve: .ed25519, x: ed25519.publicKey.rawRepresentation, d: Curve25519.Signing.PrivateKey().rawRepresentation)
+    try COSESign1.sign(payload: payload, using: p256).verify(using: ec2.verifier())
+    try COSESign1.sign(payload: payload, using: ed25519).verify(using: okp.verifier())
+  }
+
+  @Test func keyOperationsAreCheckedBeforeD() throws {
+    let key = try COSEKey(parameters: [1: 2, -1: 1, 4: [1], -4: .bytes(Data(count: 32))])
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 2")) { try key.verifier() }
   }
 
   @Test func aKeyAlgorithmStillLimitsTheVerifier() throws {
     let key = P256.Signing.PrivateKey()
     let message = try COSESign1.sign(payload: payload, using: key)
-    let onlyD = try COSEKey(parameters: [1: 2, -1: 1, 3: -35, -4: .bytes(key.rawRepresentation)])
-    for key in [onlyD, try COSEKey(key, algorithm: .es384)] {
+    let onlyD = try COSEKey(parameters: [1: 2, -1: 1, 3: -9, -4: .bytes(key.rawRepresentation)])
+    for key in [onlyD, try COSEKey(key, algorithm: .esp256)] {
       let verifier = try key.verifier()
       #expect(throws: COSEError.unsupportedAlgorithm(.es256)) { try message.verify(using: verifier) }
     }
