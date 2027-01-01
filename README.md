@@ -84,7 +84,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 - `CWTClaims` types iss, sub, aud, exp, nbf, iat and cti, checks their types when read, and keeps every other claim.
 - `CWT` wraps `COSESign1`, `COSESign`, `COSEMac0`, `COSEMac`, `COSEEncrypt0` and `COSEEncrypt`. An untagged message needs its `kind`.
 - `verifiedContent(using:)` runs the COSE check and returns `.claims` or, for a nested CWT, `.nested` to check with its own key. `validatedClaims(using:at:leeway:)` also checks `exp` and `nbf`.
-- Encrypted CWTs are structure only: decrypt elsewhere, then read the plaintext with `CWTContent(plaintext:)`.
+- `verifiedContent(using:)` refuses an encrypted CWT. Decrypt the `COSEEncrypt0` or `COSEEncrypt` it wraps with `decrypt`, then read the plaintext with `CWTContent(plaintext:)`.
 
 ## Performance
 
@@ -121,7 +121,7 @@ Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, 
 - ML-DSA-44: swift-crypto has no `MLDSA44`.
 - AES-CCM, AES-CBC-MAC and HKDF-AES-MAC: swift-crypto's `Crypto` module has none of them, and this package stays off `_CryptoExtras`.
 - Brainpool, Ed448 and X448: RFC 9864's ESB256, ESB320, ESB384 and ESB512 (ECDSA on the Brainpool curves 256 to 259), its Ed448 (-53), EdDSA (-8) with an Ed448 key (crv 7), and X448 key agreement (crv 5). All are planned for 1.3, in pure Swift.
-- AES-CTR and AES-CBC content encryption of [RFC 9459](https://www.rfc-editor.org/rfc/rfc9459) (A128CTR, A192CTR and A256CTR, -65534 to -65532; A128CBC, A192CBC and A256CBC, -65531 to -65529): not supported and not planned. They are not AEAD, and the IANA registry marks them Deprecated. A decryptor that accepts them lets an attacker switch an AES-GCM message to AES-CTR and strip its tag, or to AES-CBC and guess the plaintext 16 bytes at a time from whether the padding is accepted (RFC 9459 §8). Content encryption, planned for 1.1, uses AEAD algorithms only.
+- AES-CTR and AES-CBC content encryption of [RFC 9459](https://www.rfc-editor.org/rfc/rfc9459) (A128CTR, A192CTR and A256CTR, -65534 to -65532; A128CBC, A192CBC and A256CBC, -65531 to -65529): not supported and not planned. They are not AEAD, and the IANA registry marks them Deprecated. A decryptor that accepts them lets an attacker switch an AES-GCM message to AES-CTR and strip its tag, or to AES-CBC and guess the plaintext 16 bytes at a time from whether the padding is accepted (RFC 9459 §8). Content encryption uses AEAD algorithms only.
 - Async signers: `COSESigner`, `COSEVerifier` and `COSEAuthenticator` are synchronous.
 - Countersignatures: RFC 9052 dropped the countersignature text of RFC 8152, and RFC 9338 (STD 96), which updates RFC 9052, defines them again with header parameters 11 and 12, tag 19 and `Countersign_structure`. This package neither creates nor checks them. A message that carries one, under label 11 or 12 or the deprecated 7 or 9 in the unprotected bucket, is read and verified, and the countersignature is left as an ordinary header value. Countersignatures are planned for 1.1: creating and verifying RFC 9338 V2 ones (labels 11 and 12), and verifying RFC 8152 V1 ones (label 7).
 - Key distribution: since 1.1, `COSEEncrypt0` and `COSEEncrypt` encrypt and decrypt content with the AEAD algorithms above, and `COSEEncrypt` does so only with direct recipients, whose key the caller already holds. Recovering the content key from a recipient, with key wrap, key agreement or direct key with HKDF, is planned for 1.2.

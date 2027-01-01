@@ -29,7 +29,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 
 ``CWT/CWT/verifiedContent(using:options:)`` runs the COSE check and returns the Claims Set or, for a nested CWT, the inner token to check with its own key. ``CWT/CWT/validatedClaims(using:options:at:leeway:)`` also checks `exp` and `nbf`.
 
-Encrypted CWTs are structure only. Decrypt elsewhere, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
+``CWT/CWT/verifiedContent(using:options:)`` refuses an encrypted CWT. Decrypt the COSE_Encrypt0 or COSE_Encrypt it wraps with `decrypt`, then read the plaintext with ``CWTContent/init(plaintext:options:)``.
 
 ## Topics
 
