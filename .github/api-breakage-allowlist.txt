@@ -1,0 +1,1 @@
+API breakage: enumelement COSEError.decryptionFailed has been added as a new enum case
