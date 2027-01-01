@@ -912,6 +912,23 @@ private typealias Verifier = CWT.Verifier
     expect({ try outer.verifiedContent(using: .layers([.decryption(outerKey), signature, .decryption(key)])) }, throws: .cose(.invalidFormat("")))
   }
 
+  @Test func layersCheckEveryLayerWithTheSameOptions() throws {
+    let layers = Verifier.layers([.decryption(key), signature])
+    let token = try encrypt0(.nested(signed))
+    #expect(throws: CWTError.cose(.unsupportedAlgorithm(.es256))) { try token.verifiedContent(using: layers, options: .init(allowedAlgorithms: [.a128GCM])) }
+    #expect(try token.verifiedContent(using: layers, options: .init(allowedAlgorithms: [.a128GCM, .es256])) == .claims(claims))
+
+    // External AAD on the outer layer alone reaches the Sign1 inside too, so take one layer at a time.
+    let aad = Data("context".utf8)
+    let covered = try CWT.encrypted(.nested(signed), algorithm: .a128GCM, externalAAD: aad, using: key)
+    #expect(throws: CWTError.cose(.verificationFailed)) { try covered.verifiedContent(using: layers, options: .init(externalAAD: aad)) }
+    guard case .nested(let inner) = try covered.verifiedContent(using: .decryption(key), options: .init(externalAAD: aad)) else {
+      Issue.record("not nested")
+      return
+    }
+    #expect(try inner.verifiedContent(using: signature) == .claims(claims))
+  }
+
   @Test func layersTakeADetachedCiphertextForTheOutermostLayerOnly() throws {
     guard case .encrypt0(let outer) = try encrypt0(.nested(signed)) else {
       Issue.record("not Encrypt0")

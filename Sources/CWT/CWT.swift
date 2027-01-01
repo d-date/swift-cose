@@ -187,8 +187,13 @@ public enum CWT: Hashable, Sendable {
     /// last verifier is refused, so a token without the layer a verifier expects, such as an
     /// encrypted Claims Set where an encrypted and signed one is expected, does not pass. A CWT
     /// nested past the last verifier comes back from ``CWT/verifiedContent(using:options:)`` as
-    /// ``CWTContent/nested(_:)``, and `validatedClaims` refuses it. Every layer is checked with the
-    /// same options, except that `detachedPayload` is for the outermost layer only.
+    /// ``CWTContent/nested(_:)``, and `validatedClaims` refuses it.
+    ///
+    /// Every layer is checked with the same options, except that `detachedPayload` is for the
+    /// outermost layer only. So `allowedAlgorithms` must hold the `alg` of every layer, and
+    /// `externalAAD`, `requireProtectedAlgorithm`, `understoodCriticalLabels`, `signatureIndex`
+    /// and `decodingOptions` apply to every layer. When a layer needs other options, check one
+    /// layer at a time with ``CWT/verifiedContent(using:options:)``.
     case layers([Verifier])
   }
 
