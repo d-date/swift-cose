@@ -631,7 +631,7 @@ private typealias Verifier = CWT.Verifier
   }
 }
 
-/// Encrypted CWTs (RFC 8392 §7), checked with `Verifier.decryption`.
+/// Encrypted CWTs (RFC 8392 §7), checked with `Verifier.decryption` and, nested, `Verifier.layers`.
 @Suite struct EncryptedCWTTests {
   /// The `k` of the A.2.1 key. Its COSE_Key names AES-CCM-16-64-128, which this package does not
   /// decrypt, so the A.1 claims go under A128GCM with the same bytes.
@@ -854,5 +854,45 @@ private typealias Verifier = CWT.Verifier
     #expect(inner == signed)
     #expect(try inner.validatedClaims(using: signature, at: validNow, issuer: issuer, audience: audience) == claims)
     expect({ try token.validatedClaims(using: .decryption(key), at: validNow) }, throws: .invalidFormat(""))
+  }
+
+  /// `layers` is the bound: the token must have exactly one layer for each verifier.
+  @Test func layersTakeOneVerifierForEachLayer() throws {
+    #expect(try encrypt0(.nested(signed)).validatedClaims(using: .layers([.decryption(key), signature]), at: validNow, issuer: issuer, audience: audience) == claims)
+    var forged = vector("signed")
+    forged[forged.count - 1] ^= 1
+    let wrapped = try encrypt0(.nested(CWT(decoding: forged)))
+    #expect(throws: CWTError.cose(.verificationFailed)) { try wrapped.validatedClaims(using: .layers([.decryption(key), signature]), at: validNow) }
+
+    let outerKey = SymmetricKey(data: Data(repeating: 5, count: 32))
+    let middle = try encrypt0(.nested(signed))
+    let outer = try CWT.encrypted(.nested(middle), algorithm: .a256GCM, nonce: .iv(iv), using: outerKey)
+    let three: [Verifier] = [.decryption(outerKey), .decryption(key), signature]
+
+    // At the bound.
+    #expect(try outer.validatedClaims(using: .layers(three), at: validNow, issuer: issuer, audience: audience) == claims)
+    #expect(try outer.verifiedContent(using: .layers([.layers([.decryption(outerKey), .decryption(key)]), signature])) == .claims(claims))
+    // One layer past it: the CWT left over comes back nested, and validatedClaims refuses it.
+    #expect(try outer.verifiedContent(using: .layers(Array(three.prefix(2)))) == .nested(signed))
+    expect({ try outer.validatedClaims(using: .layers(Array(three.prefix(2))), at: validNow) }, throws: .invalidFormat(""))
+    // A verifier past the last layer, and a layer the verifiers expect but the token lacks.
+    expect({ try middle.verifiedContent(using: .layers([.decryption(key), signature, signature])) }, throws: .invalidFormat(""))
+    expect({ try encrypt0(.claims(claims)).validatedClaims(using: .layers([.decryption(key), signature]), at: validNow) }, throws: .invalidFormat(""))
+    expect({ try outer.verifiedContent(using: .layers([])) }, throws: .invalidFormat(""))
+    // Each layer is checked with its own verifier.
+    #expect(throws: CWTError.cose(.decryptionFailed)) { try outer.verifiedContent(using: .layers([.decryption(outerKey), .decryption(otherKey), signature])) }
+    expect({ try outer.verifiedContent(using: .layers([.decryption(key), .decryption(outerKey), signature])) }, throws: .cose(.invalidKey("")))
+    expect({ try outer.verifiedContent(using: .layers([.decryption(outerKey), signature, .decryption(key)])) }, throws: .cose(.invalidFormat("")))
+  }
+
+  @Test func layersTakeADetachedCiphertextForTheOutermostLayerOnly() throws {
+    guard case .encrypt0(let outer) = try encrypt0(.nested(signed)) else {
+      Issue.record("not Encrypt0")
+      return
+    }
+    // The signed CWT inside carries its own payload, so the detached bytes must not reach it.
+    let detached = CWT.encrypt0(COSEEncrypt0(headers: outer.headers, ciphertext: nil))
+    let options = CWT.VerificationOptions(detachedPayload: outer.ciphertext)
+    #expect(try detached.validatedClaims(using: .layers([.decryption(key), signature]), options: options, at: validNow) == claims)
   }
 }

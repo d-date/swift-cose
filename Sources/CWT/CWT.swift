@@ -181,6 +181,15 @@ public enum CWT: Hashable, Sendable {
     /// content is read once its tag verifies, and every recipient of a COSE_Encrypt must be
     /// direct (see `COSEEncrypt.decrypt`).
     case decryption(any COSEContentKey)
+    /// For a nested CWT (RFC 8392 §7.2, step 6): one verifier for each layer, outermost first.
+    ///
+    /// The token must have a layer for every verifier. Content that is a Claims Set before the
+    /// last verifier is refused, so a token without the layer a verifier expects, such as an
+    /// encrypted Claims Set where an encrypted and signed one is expected, does not pass. A CWT
+    /// nested past the last verifier comes back from ``CWT/verifiedContent(using:options:)`` as
+    /// ``CWTContent/nested(_:)``, and `validatedClaims` refuses it. Every layer is checked with the
+    /// same options, except that `detachedPayload` is for the outermost layer only.
+    case layers([Verifier])
   }
 
   /// How ``verifiedContent(using:options:)`` and ``validatedClaims(using:options:at:leeway:)`` run the
@@ -227,16 +236,29 @@ public enum CWT: Hashable, Sendable {
 
   /// Runs the COSE check and reads what the message carries (RFC 8392 §7.2, steps 4 to 7): the
   /// payload of a signed or MACed message, or the plaintext of an encrypted one. A nested CWT
-  /// comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key.
+  /// comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key, unless a
+  /// ``Verifier/layers(_:)`` verifier checks it.
   ///
   /// Throws ``CWTError/cose(_:)`` when the COSE check fails or the verifier does not fit its kind
   /// (``Verifier/signature(_:)`` for COSE_Sign1 and COSE_Sign, ``Verifier/authentication(_:)``
   /// for COSE_Mac0 and COSE_Mac, ``Verifier/decryption(_:)`` for COSE_Encrypt0 and COSE_Encrypt);
   /// then as ``CWTContent/init(plaintext:options:)`` does for a verified payload, and
   /// ``CWTError/invalidFormat(_:)``, with nothing of the plaintext in its message, for a decrypted
-  /// plaintext that is not a Claims Set or a CWT.
+  /// plaintext that is not a Claims Set or a CWT. ``Verifier/layers(_:)`` throws
+  /// ``CWTError/invalidFormat(_:)`` for an empty list, then what each layer's check throws, and
+  /// ``CWTError/invalidFormat(_:)`` for a Claims Set before the last verifier.
   public func verifiedContent(using verifier: Verifier, options: VerificationOptions = VerificationOptions()) throws(CWTError) -> CWTContent {
     switch verifier {
+    case .layers(let verifiers):
+      guard let outermost = verifiers.first else { throw .invalidFormat("Verifier.layers needs a verifier for each layer") }
+      var content = try verifiedContent(using: outermost, options: options)
+      var inner = options
+      inner.detachedPayload = nil
+      for verifier in verifiers.dropFirst() {
+        guard case .nested(let token) = content else { throw .invalidFormat("The token has fewer layers than verifiers") }
+        content = try token.verifiedContent(using: verifier, options: inner)
+      }
+      return content
     case .decryption(let key):
       let plaintext = try decrypted(using: key, options: options)
       do {
@@ -333,7 +355,8 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// Checks the message, then `exp` and `nbf` against `now` (see ``CWTClaims/validateTime(at:leeway:)``).
-  /// A nested CWT is refused here; unwrap it with ``verifiedContent(using:options:)`` and check the inner one.
+  /// A nested CWT is refused here; check it with a ``Verifier/layers(_:)`` verifier, or unwrap it
+  /// with ``verifiedContent(using:options:)`` and check the inner one.
   ///
   /// Throws as ``verifiedContent(using:options:)`` and ``CWTClaims/validateTime(at:leeway:)`` do, and
   /// ``CWTError/invalidFormat(_:)`` for a nested CWT.

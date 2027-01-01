@@ -15,8 +15,9 @@ public enum CWTError: Error, Hashable, Sendable {
   /// ``CWTClaims/set(_:for:)`` for a registered claim of the wrong type, by
   /// ``CWT/verifiedContent(using:options:)``, ``CWT/validatedClaims(using:options:at:leeway:)`` and
   /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` when the verified payload
-  /// or decrypted plaintext is not a valid Claims Set or nested CWT, by `validatedClaims` for a
-  /// nested CWT, and by
+  /// or decrypted plaintext is not a valid Claims Set or nested CWT, or a
+  /// ``CWT/Verifier/layers(_:)`` verifier is empty or has more verifiers than the token has
+  /// layers, by `validatedClaims` for a nested CWT, and by
   /// ``CWTClaims/validateTime(at:leeway:)`` and `validatedClaims` for a time or `iat` that is not
   /// finite, or a leeway that is not finite or is negative.
   case invalidFormat(String)
