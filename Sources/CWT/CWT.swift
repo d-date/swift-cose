@@ -7,10 +7,11 @@ import COSE
   import Foundation
 #endif
 
-/// A CBOR Web Token (RFC 8392): a COSE message whose payload is a Claims Set,
-/// or another COSE message when CWTs are nested.
+/// A CBOR Web Token (RFC 8392): a COSE message whose payload is a Claims Set, or another COSE message when CWTs are nested.
 public enum CWT: Hashable, Sendable {
-  /// The CWT tag (RFC 8392 §6). When present it prefixes a tagged COSE message.
+  /// The CWT tag (RFC 8392 §6).
+  ///
+  /// When present it prefixes a tagged COSE message.
   public static let tag: UInt64 = 61
 
   /// A CWT signed with one signature.
@@ -23,8 +24,7 @@ public enum CWT: Hashable, Sendable {
   case mac(COSEMac)
   /// An encrypted CWT, checked with ``Verifier/decryption(_:)``.
   case encrypt0(COSEEncrypt0)
-  /// An encrypted CWT with recipients, checked with ``Verifier/decryption(_:)``, which takes
-  /// direct recipients only.
+  /// An encrypted CWT with recipients, checked with ``Verifier/decryption(_:)``, which takes direct recipients only.
   case encrypt(COSEEncrypt)
 
   /// The COSE message type of a CWT, which an untagged one cannot tell by itself.
@@ -64,12 +64,13 @@ public enum CWT: Hashable, Sendable {
 
   /// Reads a CWT, with or without tag 61.
   ///
-  /// The COSE tag tells the message type; without one, `kind` must say (RFC 8392 §7.2, step 3).
-  /// Tag 61 must be followed by a COSE tag, and one COSE tag that disagrees with `kind` is refused.
+  /// The COSE tag tells the message type; without one, `kind` must say (RFC 8392 §7.2, step 3). Tag 61 must be followed by a COSE tag, and one COSE tag that disagrees with `kind` is refused.
   ///
-  /// Throws ``CWTError/invalidFormat(_:)`` for a tag that is not a COSE message tag, tag 61
-  /// without a COSE tag, a COSE tag that disagrees with `kind`, or an untagged value without `kind`;
-  /// ``CWTError/cose(_:)`` for a malformed COSE message.
+  /// - Parameters:
+  ///   - value: The CBOR value to read.
+  ///   - kind: The COSE message type, which a value without a COSE tag needs.
+  ///   - options: The options for decoding the COSE message.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for a tag that is not a COSE message tag, tag 61 without a COSE tag, a COSE tag that disagrees with `kind`, or an untagged value without `kind`; ``CWTError/cose(_:)`` for a malformed COSE message.
   public init(_ value: CBORValue, kind: Kind? = nil, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     var inner = value
     if case .tagged(Self.tag, let content) = value {
@@ -101,8 +102,13 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// Decodes `data` and reads it as ``init(_:kind:options:)`` does. Malformed CBOR throws
-  /// ``CWTError/invalidFormat(_:)``.
+  /// Decodes `data` and reads it as ``init(_:kind:options:)`` does.
+  ///
+  /// - Parameters:
+  ///   - data: The encoded CWT.
+  ///   - kind: The COSE message type, as in ``init(_:kind:options:)``.
+  ///   - options: The options for decoding `data` and the COSE message.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for malformed CBOR.
   public init(decoding data: Data, kind: Kind? = nil, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     let value: CBORValue
     do {
@@ -113,8 +119,14 @@ public enum CWT: Hashable, Sendable {
     try self.init(value, kind: kind, options: options)
   }
 
-  /// With `cwtTagged` the COSE message is wrapped in tag 61; with `coseTagged` it carries its own tag.
+  /// The token as a CBOR value.
+  ///
   /// Tag 61 must be followed by a COSE tag when read back, so `cwtTagged` writes the COSE tag too.
+  ///
+  /// - Parameters:
+  ///   - cwtTagged: Whether the COSE message is wrapped in tag 61.
+  ///   - coseTagged: Whether the COSE message carries its own tag.
+  /// - Returns: The COSE message, wrapped in tag 61 when `cwtTagged` is `true`.
   public func cborValue(cwtTagged: Bool = false, coseTagged: Bool = true) -> CBORValue {
     let coseTagged = coseTagged || cwtTagged
     let message: CBORValue =
@@ -130,11 +142,18 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// The token encoded as CBOR; the tags are as in ``cborValue(cwtTagged:coseTagged:)``.
+  ///
+  /// - Parameters:
+  ///   - cwtTagged: Whether the COSE message is wrapped in tag 61.
+  ///   - coseTagged: Whether the COSE message carries its own tag; `cwtTagged` writes it too.
+  /// - Returns: The encoded bytes of ``cborValue(cwtTagged:coseTagged:)``.
   public func encoded(cwtTagged: Bool = false, coseTagged: Bool = true) -> Data {
     cborValue(cwtTagged: cwtTagged, coseTagged: coseTagged).encoded
   }
 
-  /// The headers of the outer COSE message. For a COSE_Sign each signature has its own as well.
+  /// The headers of the outer COSE message.
+  ///
+  /// For a COSE_Sign each signature has its own as well.
   public var headers: COSEHeaders {
     switch self {
     case .sign1(let message): message.headers
@@ -158,6 +177,7 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// Whether `cty` says the content is a CWT (`application/cwt`, or CoAP content format 61).
+  ///
   /// Nesting is recognised by the content's own tag; this only reports what the sender declared.
   public var declaresCWTContentType: Bool {
     switch headers[.contentType] {
@@ -169,50 +189,38 @@ public enum CWT: Hashable, Sendable {
 
   /// The key material that checks the message.
   ///
-  /// A minor release may add cases, so a `switch` over this type outside the package needs
-  /// an `@unknown default`.
+  /// A minor release may add cases, so a `switch` over this type outside the package needs an `@unknown default`.
   @nonexhaustive
   public enum Verifier: Sendable {
     /// For COSE_Sign1 and COSE_Sign.
     case signature(any COSEVerifier)
     /// For COSE_Mac0 and COSE_Mac, with a key the caller already holds.
     case authentication(any COSEAuthenticator)
-    /// For COSE_Encrypt0 and COSE_Encrypt, with the content key the caller already holds. The
-    /// content is read once its tag verifies, and every recipient of a COSE_Encrypt must be
-    /// direct (see `COSEEncrypt.decrypt`).
+    /// For COSE_Encrypt0 and COSE_Encrypt, with the content key the caller already holds.
+    ///
+    /// The content is read once its tag verifies, and every recipient of a COSE_Encrypt must be direct (see `COSEEncrypt.decrypt`).
     case decryption(any COSEContentKey)
     /// For a nested CWT (RFC 8392 §7.2, step 6): one verifier for each layer, outermost first.
     ///
-    /// The token must have a layer for every verifier. Content that is a Claims Set before the
-    /// last verifier is refused, so a token without the layer a verifier expects, such as an
-    /// encrypted Claims Set where an encrypted and signed one is expected, does not pass. A CWT
-    /// nested past the last verifier comes back from ``CWT/verifiedContent(using:options:)`` as
-    /// ``CWTContent/nested(_:)``, and `validatedClaims` refuses it.
+    /// The token must have a layer for every verifier. Content that is a Claims Set before the last verifier is refused, so a token without the layer a verifier expects, such as an encrypted Claims Set where an encrypted and signed one is expected, does not pass. A CWT nested past the last verifier comes back from ``CWT/verifiedContent(using:options:)`` as ``CWTContent/nested(_:)``, and ``CWT/validatedClaims(using:options:at:leeway:)`` and ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)`` refuse it.
     ///
-    /// Every layer is checked with the same options, except that `detachedPayload` is for the
-    /// outermost layer only. So `allowedAlgorithms` must hold the `alg` of every layer, and
-    /// `externalAAD`, `requireProtectedAlgorithm`, `understoodCriticalLabels`, `signatureIndex`
-    /// and `decodingOptions` apply to every layer. When a layer needs other options, check one
-    /// layer at a time with ``CWT/verifiedContent(using:options:)``.
+    /// Every layer is checked with the same options, except that ``VerificationOptions/detachedPayload`` is for the outermost layer only. So ``VerificationOptions/allowedAlgorithms`` must hold the `alg` of every layer, and ``VerificationOptions/externalAAD``, ``VerificationOptions/requireProtectedAlgorithm``, ``VerificationOptions/understoodCriticalLabels``, ``VerificationOptions/signatureIndex`` and ``VerificationOptions/decodingOptions`` apply to every layer. When a layer needs other options, check one layer at a time with ``CWT/verifiedContent(using:options:)``.
     case layers([Verifier])
   }
 
-  /// How ``verifiedContent(using:options:)`` and ``validatedClaims(using:options:at:leeway:)`` run the
-  /// COSE check.
+  /// How ``verifiedContent(using:options:)`` and ``validatedClaims(using:options:at:leeway:)`` run the COSE check.
   public struct VerificationOptions: Sendable {
-    /// The externally supplied data that the signature, MAC or encryption tag covers; empty by
-    /// default.
+    /// The externally supplied data that the signature, MAC or encryption tag covers; empty by default.
     public var externalAAD: Data
-    /// The payload of a message that does not carry it, or for an encrypted message the
-    /// ciphertext; `nil` by default.
+    /// The payload of a message that does not carry it, or for an encrypted message the ciphertext; `nil` by default.
     public var detachedPayload: Data?
     /// Whether `alg` must be in the protected header; `true` by default.
     public var requireProtectedAlgorithm: Bool
-    /// The algorithms the message's `alg` may name; `nil` takes any the key accepts, except that
-    /// a MAC with HMAC 256/64 needs it named here or a `COSEKey` authenticator whose `alg` is
-    /// HMAC 256/64.
+    /// The algorithms the message's `alg` may name; `nil` takes any the key accepts, except that a MAC with HMAC 256/64 needs it named here or a `COSEKey` authenticator whose `alg` is HMAC 256/64.
     public var allowedAlgorithms: Set<COSEAlgorithm>?
-    /// The `crit` labels the caller handles; any other fails the check. Empty by default.
+    /// The `crit` labels the caller handles; any other fails the check.
+    ///
+    /// Empty by default.
     public var understoodCriticalLabels: Set<COSELabel>
     /// Which signature of a COSE_Sign the verifier checks; 0 by default.
     public var signatureIndex: Int
@@ -220,6 +228,15 @@ public enum CWT: Hashable, Sendable {
     public var decodingOptions: CBORDecodingOptions
 
     /// Options with the given values; each default is the one its property names.
+    ///
+    /// - Parameters:
+    ///   - externalAAD: The externally supplied data that the signature, MAC or encryption tag covers.
+    ///   - detachedPayload: The payload of a message that does not carry it, or for an encrypted message the ciphertext.
+    ///   - requireProtectedAlgorithm: Whether `alg` must be in the protected header.
+    ///   - allowedAlgorithms: The algorithms the message's `alg` may name, as ``allowedAlgorithms`` describes.
+    ///   - understoodCriticalLabels: The `crit` labels the caller handles.
+    ///   - signatureIndex: Which signature of a COSE_Sign the verifier checks.
+    ///   - decodingOptions: How the payload or plaintext, and a nested CWT in it, are decoded.
     public init(
       externalAAD: Data = Data(),
       detachedPayload: Data? = nil,
@@ -239,19 +256,15 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// Runs the COSE check and reads what the message carries (RFC 8392 §7.2, steps 4 to 7): the
-  /// payload of a signed or MACed message, or the plaintext of an encrypted one. A nested CWT
-  /// comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key, unless a
-  /// ``Verifier/layers(_:)`` verifier checks it.
+  /// Runs the COSE check and reads what the message carries (RFC 8392 §7.2, steps 4 to 7): the payload of a signed or MACed message, or the plaintext of an encrypted one.
   ///
-  /// Throws ``CWTError/cose(_:)`` when the COSE check fails or the verifier does not fit its kind
-  /// (``Verifier/signature(_:)`` for COSE_Sign1 and COSE_Sign, ``Verifier/authentication(_:)``
-  /// for COSE_Mac0 and COSE_Mac, ``Verifier/decryption(_:)`` for COSE_Encrypt0 and COSE_Encrypt);
-  /// then as ``CWTContent/init(plaintext:options:)`` does for a verified payload, and
-  /// ``CWTError/invalidFormat(_:)``, with nothing of the plaintext in its message, for a decrypted
-  /// plaintext that is not a Claims Set or a CWT. ``Verifier/layers(_:)`` throws
-  /// ``CWTError/invalidFormat(_:)`` for an empty list, then what each layer's check throws, and
-  /// ``CWTError/invalidFormat(_:)`` for a Claims Set before the last verifier.
+  /// A nested CWT comes back as ``CWTContent/nested(_:)`` for the caller to check with its own key, unless a ``Verifier/layers(_:)`` verifier checks it.
+  ///
+  /// - Parameters:
+  ///   - verifier: The key material that checks the message.
+  ///   - options: How the COSE check runs.
+  /// - Returns: What the message carries: a Claims Set or a nested CWT.
+  /// - Throws: ``CWTError/cose(_:)`` when the COSE check fails or the verifier does not fit its kind (``Verifier/signature(_:)`` for COSE_Sign1 and COSE_Sign, ``Verifier/authentication(_:)`` for COSE_Mac0 and COSE_Mac, ``Verifier/decryption(_:)`` for COSE_Encrypt0 and COSE_Encrypt); then as ``CWTContent/init(plaintext:options:)`` does for a verified payload, and ``CWTError/invalidFormat(_:)``, with nothing of the plaintext in its message, for a decrypted plaintext that is not a Claims Set or a CWT. ``Verifier/layers(_:)`` throws ``CWTError/invalidFormat(_:)`` for an empty list, then what each layer's check throws, and ``CWTError/invalidFormat(_:)`` for a Claims Set before the last verifier.
   public func verifiedContent(using verifier: Verifier, options: VerificationOptions = VerificationOptions()) throws(CWTError) -> CWTContent {
     switch verifier {
     case .layers(let verifiers):
@@ -360,11 +373,16 @@ public enum CWT: Hashable, Sendable {
   }
 
   /// Checks the message, then `exp` and `nbf` against `now` (see ``CWTClaims/validateTime(at:leeway:)``).
-  /// A nested CWT is refused here; check it with a ``Verifier/layers(_:)`` verifier, or unwrap it
-  /// with ``verifiedContent(using:options:)`` and check the inner one.
   ///
-  /// Throws as ``verifiedContent(using:options:)`` and ``CWTClaims/validateTime(at:leeway:)`` do, and
-  /// ``CWTError/invalidFormat(_:)`` for a nested CWT.
+  /// A nested CWT is refused here; check it with a ``Verifier/layers(_:)`` verifier, or unwrap it with ``verifiedContent(using:options:)`` and check the inner one.
+  ///
+  /// - Parameters:
+  ///   - verifier: The key material that checks the message.
+  ///   - options: How the COSE check runs.
+  ///   - now: The time to check `exp` and `nbf` against.
+  ///   - leeway: The seconds of clock difference allowed either way, as in ``CWTClaims/validateTime(at:leeway:)``.
+  /// - Returns: The claims.
+  /// - Throws: As ``verifiedContent(using:options:)`` and ``CWTClaims/validateTime(at:leeway:)`` do, and ``CWTError/invalidFormat(_:)`` for a nested CWT.
   public func validatedClaims(
     using verifier: Verifier,
     options: VerificationOptions = VerificationOptions(),
@@ -378,20 +396,21 @@ public enum CWT: Hashable, Sendable {
     return claims
   }
 
-  /// Checks as ``validatedClaims(using:options:at:leeway:)`` does, then that `iss` is `issuer`
-  /// and that `aud` is `audience` or holds it (see ``CWTClaims/validateIssuer(_:)`` and
-  /// ``CWTClaims/validateAudience(_:)``). The claims are read only once the signature or MAC has
-  /// verified or the plaintext has decrypted, so a forged token fails the COSE check whatever it
-  /// claims. Returns the claims.
+  /// Checks as ``validatedClaims(using:options:at:leeway:)`` does, then that `iss` is `issuer` and that `aud` is `audience` or holds it (see ``CWTClaims/validateIssuer(_:)`` and ``CWTClaims/validateAudience(_:)``).
   ///
-  /// It takes one issuer, since a key trusted for several would let each issue tokens in the
-  /// others' names, and one audience, since the caller is the one principal that has to find
-  /// itself in `aud` (RFC 7519 §4.1.3). A recipient known by several names calls
-  /// ``validatedClaims(using:options:at:leeway:)`` and ``CWTClaims/validateIssuer(_:)`` once,
-  /// then accepts the token when ``CWTClaims/validateAudience(_:)`` passes for any one of its names.
+  /// The claims are read only once the signature or MAC has verified or the plaintext has decrypted, so a forged token fails the COSE check whatever it claims.
   ///
-  /// Throws as ``validatedClaims(using:options:at:leeway:)`` does, then
-  /// ``CWTError/issuerMismatch``, then ``CWTError/audienceMismatch``.
+  /// It takes one issuer, since a key trusted for several would let each issue tokens in the others' names, and one audience, since the caller is the one principal that has to find itself in `aud` (RFC 7519 §4.1.3). A recipient known by several names calls ``validatedClaims(using:options:at:leeway:)`` and ``CWTClaims/validateIssuer(_:)`` once, then accepts the token when ``CWTClaims/validateAudience(_:)`` passes for any one of its names.
+  ///
+  /// - Parameters:
+  ///   - verifier: The key material that checks the message.
+  ///   - options: How the COSE check runs.
+  ///   - now: The time to check `exp` and `nbf` against.
+  ///   - leeway: The seconds of clock difference allowed either way, as in ``CWTClaims/validateTime(at:leeway:)``.
+  ///   - issuer: The issuer that `iss` must be.
+  ///   - audience: The audience that `aud` must be or hold.
+  /// - Returns: The claims.
+  /// - Throws: As ``validatedClaims(using:options:at:leeway:)`` does, then ``CWTError/issuerMismatch``, then ``CWTError/audienceMismatch``.
   public func validatedClaims(
     using verifier: Verifier,
     options: VerificationOptions = VerificationOptions(),
@@ -406,9 +425,19 @@ public enum CWT: Hashable, Sendable {
     return claims
   }
 
-  /// A COSE_Sign1 over `content`. A nested CWT goes in as the tagged COSE message (RFC 8392 §7.1, step 5).
-  /// The other parameters are those of `COSESign1.sign`, with `alg` always protected. Throws
-  /// ``CWTError/cose(_:)`` for what that method throws.
+  /// A COSE_Sign1 over `content`.
+  ///
+  /// A nested CWT goes in as the tagged COSE message (RFC 8392 §7.1, step 5). The other parameters are those of `COSESign1.sign`, with `alg` always protected.
+  ///
+  /// - Parameters:
+  ///   - content: The Claims Set or nested CWT to sign.
+  ///   - protected: The protected header.
+  ///   - unprotected: The unprotected header.
+  ///   - externalAAD: The externally supplied data the signature covers.
+  ///   - detach: Whether the payload is left out of the message.
+  ///   - signer: The key that signs the message.
+  /// - Returns: The signed token.
+  /// - Throws: ``CWTError/cose(_:)`` for what `COSESign1.sign` throws.
   public static func signed(
     _ content: CWTContent,
     protected: CBORMap = CBORMap(),
@@ -433,9 +462,20 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// A COSE_Mac0 over `content`. A nested CWT goes in as the tagged COSE message.
-  /// The other parameters are those of `COSEMac0.authenticate`, with `alg` always protected. Throws
-  /// ``CWTError/cose(_:)`` for what that method throws.
+  /// A COSE_Mac0 over `content`.
+  ///
+  /// A nested CWT goes in as the tagged COSE message. The other parameters are those of `COSEMac0.authenticate`, with `alg` always protected.
+  ///
+  /// - Parameters:
+  ///   - content: The Claims Set or nested CWT to MAC.
+  ///   - algorithm: The MAC algorithm.
+  ///   - protected: The protected header.
+  ///   - unprotected: The unprotected header.
+  ///   - externalAAD: The externally supplied data the MAC covers.
+  ///   - detach: Whether the payload is left out of the message.
+  ///   - key: The key that computes the MAC.
+  /// - Returns: The MACed token.
+  /// - Throws: ``CWTError/cose(_:)`` for what `COSEMac0.authenticate` throws.
   public static func authenticated(
     _ content: CWTContent,
     algorithm: COSEAlgorithm,
@@ -462,12 +502,20 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// A COSE_Encrypt0 of `content` under `algorithm` (RFC 8392 §7.1, step 4). A nested CWT goes in
-  /// as the tagged COSE message. The other parameters are those of `COSEEncrypt0.encrypt`, with
-  /// `alg` always protected and by default a fresh random IV. Keep that default unless the
-  /// protocol makes sure a key never sees a nonce twice (see `COSENonce`). There is no `detach`,
-  /// since the ciphertext exists only in the result. Throws ``CWTError/cose(_:)`` for what that
-  /// method throws.
+  /// A COSE_Encrypt0 of `content` under `algorithm` (RFC 8392 §7.1, step 4).
+  ///
+  /// A nested CWT goes in as the tagged COSE message. The other parameters are those of `COSEEncrypt0.encrypt`, with `alg` always protected. There is no `detach`, since the ciphertext exists only in the result.
+  ///
+  /// - Parameters:
+  ///   - content: The Claims Set or nested CWT to encrypt.
+  ///   - algorithm: The content encryption algorithm.
+  ///   - protected: The protected header.
+  ///   - unprotected: The unprotected header.
+  ///   - externalAAD: The externally supplied data the encryption tag covers.
+  ///   - nonce: The nonce; by default a fresh random IV. Keep that default unless the protocol makes sure a key never sees a nonce twice (see `COSENonce`).
+  ///   - key: The content key.
+  /// - Returns: The encrypted token.
+  /// - Throws: ``CWTError/cose(_:)`` for what `COSEEncrypt0.encrypt` throws.
   public static func encrypted(
     _ content: CWTContent,
     algorithm: COSEAlgorithm,
@@ -494,11 +542,21 @@ public enum CWT: Hashable, Sendable {
     }
   }
 
-  /// A COSE_Encrypt of `content` under `algorithm` with one direct recipient,
-  /// `[h'', {1: -6, 4: recipientKeyID}, h'']`, where `kid` is left out when `recipientKeyID` is
-  /// `nil` (RFC 9052 §8.5.1). `key` is the key the sender and the recipient already share. The
-  /// other parameters work as in ``encrypted(_:algorithm:protected:unprotected:externalAAD:nonce:using:)``.
-  /// Throws ``CWTError/cose(_:)`` for what `COSEEncrypt.encrypt` throws.
+  /// A COSE_Encrypt of `content` under `algorithm` with one direct recipient, `[h'', {1: -6, 4: recipientKeyID}, h'']`, where `kid` is left out when `recipientKeyID` is `nil` (RFC 9052 §8.5.1).
+  ///
+  /// The other parameters work as in ``encrypted(_:algorithm:protected:unprotected:externalAAD:nonce:using:)``.
+  ///
+  /// - Parameters:
+  ///   - content: The Claims Set or nested CWT to encrypt.
+  ///   - algorithm: The content encryption algorithm.
+  ///   - protected: The protected header.
+  ///   - unprotected: The unprotected header.
+  ///   - recipientKeyID: The recipient's `kid`, left out when `nil`.
+  ///   - externalAAD: The externally supplied data the encryption tag covers.
+  ///   - nonce: The nonce; by default a fresh random IV.
+  ///   - key: The key the sender and the recipient already share.
+  /// - Returns: The encrypted token.
+  /// - Throws: ``CWTError/cose(_:)`` for what `COSEEncrypt.encrypt` throws.
   public static func encrypted(
     _ content: CWTContent,
     algorithm: COSEAlgorithm,
@@ -535,11 +593,14 @@ public enum CWTContent: Hashable, Sendable {
   /// An inner CWT, which the caller verifies with its own key.
   case nested(CWT)
 
-  /// Reads a decoded payload. A COSE tag (after an optional tag 61) means a nested CWT,
-  /// so the plaintext of a nested message is told from a Claims Set by its first item.
+  /// Reads a decoded payload.
   ///
-  /// Throws ``CWTError/invalidFormat(_:)`` for malformed CBOR, or as ``CWT/init(_:kind:options:)``
-  /// or ``CWTClaims/init(_:)`` does.
+  /// A COSE tag (after an optional tag 61) means a nested CWT, so the plaintext of a nested message is told from a Claims Set by its first item.
+  ///
+  /// - Parameters:
+  ///   - plaintext: The bytes a COSE message carries as its payload or plaintext.
+  ///   - options: How `plaintext`, and a nested CWT in it, are decoded.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for malformed CBOR, or as ``CWT/init(_:kind:options:)`` or ``CWTClaims/init(_:)`` does.
   public init(plaintext: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     let value: CBORValue
     do {

@@ -77,8 +77,7 @@ import Testing
   }
 }
 
-/// RFC 9052 §3.1, Table 3: `content type` is a text string or an unsigned integer, and `kid`,
-/// `IV` and `Partial IV` are byte strings.
+/// RFC 9052 §3.1, Table 3: `content type` is a text string or an unsigned integer, and `kid`, `IV` and `Partial IV` are byte strings.
 @Suite struct HeaderParameterTypeTests {
   static let wrongTypes: [(CBORMap, String)] = [
     ([4: "11"], "kid must be a byte string"),
@@ -657,8 +656,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
   }
 }
 
-/// A private EC2 or OKP key needs only `crv` and `d` (RFC 9053 §7.1.1 and §7.2), so the public
-/// key comes from `d` when `x` or `y` is absent.
+/// A private EC2 or OKP key needs only `crv` and `d` (RFC 9053 §7.1.1 and §7.2), so the public key comes from `d` when `x` or `y` is absent.
 @Suite struct PublicKeyFromDTests {
   private let payload = Data([1, 2, 3])
 
@@ -674,8 +672,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     var verifierError: COSEError?
   }
 
-  /// Each key signs with `signs` and has the public key of `d`, and its verifier checks what it
-  /// signed unless `verifierError` is set.
+  /// Each key signs with `signs` and has the public key of `d`, and its verifier checks what it signed unless `verifierError` is set.
   static let rows: [Row] = [
     Row(testDescription: "EC2 P-256: crv, d", curve: .p256, signs: .es256),
     Row(testDescription: "EC2 P-384: crv, d", curve: .p384, signs: .es384),
@@ -770,8 +767,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     }
   }
 
-  /// A `d` that is not bytes of the curve's size is refused on every curve, Ed25519 included,
-  /// rather than cut or padded into a key.
+  /// A `d` that is not bytes of the curve's size is refused on every curve, Ed25519 included, rather than cut or padded into a key.
   @Test func aDOfTheWrongSizeOrTypeIsRefused() throws {
     for (curve, size) in [(COSECurve.p256, 32), (.p384, 48), (.p521, 66), (.ed25519, 32)] {
       for d: CBORValue in [.bytes(Data(repeating: 1, count: size - 1)), .bytes(Data(repeating: 1, count: size + 1)), "d"] {
@@ -799,8 +795,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     }
   }
 
-  /// A key with both coordinates, `y` as bytes or as a sign bit, still verifies with them on every
-  /// curve, even when its `d` is another key's.
+  /// A key with both coordinates, `y` as bytes or as a sign bit, still verifies with them on every curve, even when its `d` is another key's.
   @Test func aKeyWithItsCoordinatesKeepsThem() throws {
     for curve in [COSECurve.p256, .p384, .p521, .ed25519] {
       let kty: CBORValue = curve == .ed25519 ? 1 : 2
@@ -907,8 +902,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     }
   }
 
-  /// An EC2 or OKP `alg` that does not fit the key is refused when the verifier is made, with the
-  /// signer's error, whether the key is public or private.
+  /// An EC2 or OKP `alg` that does not fit the key is refused when the verifier is made, with the signer's error, whether the key is public or private.
   @Test(arguments: [(COSECurve.p256, COSEAlgorithm.es384), (.p256, .es512), (.p256, .eddsa), (.p256, .hmacSHA256), (.p384, .es256), (.p521, .esp384), (.ed25519, .es256), (.ed25519, .esp256)])
   func theVerifierRefusesAnAlgThatDoesNotFitTheKey(curve: COSECurve, algorithm: COSEAlgorithm) throws {
     let (publicKey, privateKey) = try keys(on: curve, algorithm: algorithm)
@@ -918,8 +912,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     #expect(throws: error) { try publicKey.verifier() }
   }
 
-  /// An `alg` that fits is held to its exact value, so none accepts both the curve's algorithm
-  /// and the fully-specified one; a key without `alg` accepts both.
+  /// An `alg` that fits is held to its exact value, so none accepts both the curve's algorithm and the fully-specified one; a key without `alg` accepts both.
   @Test(arguments: [(COSECurve.p256, [COSEAlgorithm.es256, .esp256]), (.p384, [.es384, .esp384]), (.p521, [.es512, .esp512]), (.ed25519, [.eddsa, .ed25519])])
   func anAlgThatFitsTheKeyAcceptsOnlyItself(curve: COSECurve, algorithms: [COSEAlgorithm]) throws {
     let messages = try algorithms.map { try COSESign1.sign(payload: payload, using: keys(on: curve, algorithm: $0).private.signer()) }

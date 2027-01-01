@@ -6,27 +6,51 @@ import CBOR
   import Foundation
 #endif
 
-/// The byte strings that COSE signs, authenticates and encrypts over (RFC 9052
-/// §4.4, §5.3, §6.3) and countersigns (RFC 9338 §3.3). Each is written straight
-/// into one buffer, as the CBOR array the RFC describes, without building a
-/// `CBORValue` tree first.
+/// The byte strings that COSE signs, authenticates and encrypts over (RFC 9052 §4.4, §5.3, §6.3) and countersigns (RFC 9338 §3.3).
+///
+/// Each is written straight into one buffer, as the CBOR array the RFC describes, without building a `CBORValue` tree first.
 public enum COSEStructure {
   /// `Sig_structure` for COSE_Sign1.
+  ///
+  /// - Parameters:
+  ///   - protectedBytes: The protected header bytes of the COSE_Sign1.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  ///   - payload: The payload.
+  /// - Returns: The `Sig_structure` bytes.
   public static func signature1(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
     Writer.build(count: 4, context: "Signature1", protectedBytes, externalAAD, payload)
   }
 
   /// `Sig_structure` for one COSE_Signature of a COSE_Sign.
+  ///
+  /// - Parameters:
+  ///   - bodyProtectedBytes: The protected header bytes of the COSE_Sign body.
+  ///   - signProtectedBytes: The protected header bytes of the COSE_Signature.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  ///   - payload: The payload.
+  /// - Returns: The `Sig_structure` bytes.
   public static func signature(bodyProtectedBytes: Data, signProtectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
     Writer.build(count: 5, context: "Signature", bodyProtectedBytes, signProtectedBytes, externalAAD, payload)
   }
 
   /// `MAC_structure` for COSE_Mac0.
+  ///
+  /// - Parameters:
+  ///   - protectedBytes: The protected header bytes of the COSE_Mac0.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  ///   - payload: The payload.
+  /// - Returns: The `MAC_structure` bytes.
   public static func mac0(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
     Writer.build(count: 4, context: "MAC0", protectedBytes, externalAAD, payload)
   }
 
   /// `MAC_structure` for COSE_Mac.
+  ///
+  /// - Parameters:
+  ///   - protectedBytes: The protected header bytes of the COSE_Mac.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  ///   - payload: The payload.
+  /// - Returns: The `MAC_structure` bytes.
   public static func mac(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
     Writer.build(count: 4, context: "MAC", protectedBytes, externalAAD, payload)
   }
@@ -56,20 +80,27 @@ public enum COSEStructure {
   }
 
   /// `Enc_structure`, the additional authenticated data of an AEAD algorithm.
+  ///
+  /// - Parameters:
+  ///   - context: The `context` string of the structure.
+  ///   - protectedBytes: The protected header bytes of the structure that encrypts.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  /// - Returns: The `Enc_structure` bytes.
   public static func encryption(context: EncryptionContext, protectedBytes: Data, externalAAD: Data = Data()) -> Data {
     Writer.build(count: 3, context: context.name, protectedBytes, externalAAD)
   }
 
-  /// `Countersign_structure` (RFC 9338 §3.3). `bodyProtectedBytes` are those of the structure
-  /// countersigned, and `signProtectedBytes` those of the countersignature, or `nil` for an
-  /// abbreviated one, which has no header of its own. The context follows from the fields:
-  /// `"CounterSignature"`, or `"CounterSignature0"` without `signProtectedBytes`, with `"V2"`
-  /// appended when `otherFields` is not empty.
+  /// `Countersign_structure` (RFC 9338 §3.3).
   ///
-  /// `otherFields` are the byte strings of the structure after its payload or ciphertext: pass the
-  /// ones ``COSECountersignable/countersignedContent(detachedPayload:)`` returns. Leaving them out on
-  /// a ``COSESign1``, ``COSEMac0`` or ``COSEMac`` gives the RFC 8152 structure, which does not
-  /// cover the signature or tag.
+  /// The context follows from the fields: `"CounterSignature"`, or `"CounterSignature0"` without `signProtectedBytes`, with `"V2"` appended when `otherFields` is not empty.
+  ///
+  /// - Parameters:
+  ///   - bodyProtectedBytes: The protected header bytes of the structure countersigned.
+  ///   - signProtectedBytes: The protected header bytes of the countersignature, or `nil` for an abbreviated one, which has no header of its own.
+  ///   - externalAAD: The externally supplied data; empty by default.
+  ///   - payload: The `payload` field: pass the one ``COSECountersignable/countersignedContent(detachedPayload:)`` returns.
+  ///   - otherFields: The byte strings of the structure after its payload or ciphertext: pass the ones ``COSECountersignable/countersignedContent(detachedPayload:)`` returns. Leaving them out on a ``COSESign1``, ``COSEMac0`` or ``COSEMac`` gives the RFC 8152 structure, which does not cover the signature or tag.
+  /// - Returns: The `Countersign_structure` bytes.
   public static func countersignature(
     bodyProtectedBytes: Data,
     signProtectedBytes: Data?,

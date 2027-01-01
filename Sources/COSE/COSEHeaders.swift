@@ -8,14 +8,9 @@ import CBOR
 
 /// The protected and unprotected header buckets of one COSE structure (RFC 9052 §3).
 ///
-/// The protected bucket keeps the byte string it was read from, because that
-/// byte string is what a signature or MAC covers; re-encoding the decoded map
-/// can differ from what the sender signed. An empty bucket is the zero-length
-/// byte string, and `h'A0'` (an empty map) is accepted when reading.
+/// The protected bucket keeps the byte string it was read from, because that byte string is what a signature or MAC covers; re-encoding the decoded map can differ from what the sender signed. An empty bucket is the zero-length byte string, and `h'A0'` (an empty map) is accepted when reading.
 ///
-/// A label may sit in one bucket only, labels are integers or text strings,
-/// and `crit`, `content type`, `kid`, `IV` and `Partial IV` (RFC 9052 §3.1)
-/// are checked when the value is made.
+/// A label may sit in one bucket only, labels are integers or text strings, and `crit`, `content type`, `kid`, `IV` and `Partial IV` (RFC 9052 §3.1) are checked when the value is made.
 public struct COSEHeaders: Hashable, Sendable {
   /// The protected bucket as the byte string it was read from or encoded to.
   public let protectedBytes: Data
@@ -25,10 +20,12 @@ public struct COSEHeaders: Hashable, Sendable {
   public let unprotected: CBORMap
 
   /// Reads headers as they came off the wire.
-  /// `options` bound the decoding of the protected map as they bound the message around it.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` when `protectedBytes` is not empty and does not decode
-  /// to a map, or as ``init(protected:unprotected:)`` does.
+  /// - Parameters:
+  ///   - protectedBytes: The protected bucket as the byte string it was read from.
+  ///   - unprotected: The unprotected bucket.
+  ///   - options: The options that bound the decoding of the protected map, as they bound the message around it.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` when `protectedBytes` is not empty and does not decode to a map, or as ``init(protected:unprotected:)`` does.
   public init(protectedBytes: Data, unprotected: CBORMap, options: CBORDecodingOptions = CBORDecodingOptions()) throws(COSEError) {
     var protected = CBORMap()
     if !protectedBytes.isEmpty {
@@ -47,13 +44,12 @@ public struct COSEHeaders: Hashable, Sendable {
     self.unprotected = unprotected
   }
 
-  /// Builds headers; an empty protected map is written as a zero-length byte string.
+  /// Builds headers.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` for a label that is not an integer or a text string,
-  /// a label in both buckets, both `IV` and `Partial IV`, an unprotected `crit`, a `crit` that is
-  /// not a non-empty array of labels present in the protected bucket, a `content type` that is
-  /// neither a text string nor an unsigned integer, or a `kid`, `IV` or `Partial IV` that is not a
-  /// byte string.
+  /// - Parameters:
+  ///   - protected: The protected bucket; an empty map is written as a zero-length byte string.
+  ///   - unprotected: The unprotected bucket.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` for a label that is not an integer or a text string, a label in both buckets, both `IV` and `Partial IV`, an unprotected `crit`, a `crit` that is not a non-empty array of labels present in the protected bucket, a `content type` that is neither a text string nor an unsigned integer, or a `kid`, `IV` or `Partial IV` that is not a byte string.
   public init(protected: CBORMap = CBORMap(), unprotected: CBORMap = CBORMap()) throws(COSEError) {
     try Self.validate(protected: protected, unprotected: unprotected)
     self.protectedBytes = protected.isEmpty ? Data() : CBORValue.map(protected).encoded
@@ -61,25 +57,26 @@ public struct COSEHeaders: Hashable, Sendable {
     self.unprotected = unprotected
   }
 
-  /// The protected bytes that Sig_structure, MAC_structure and Enc_structure
-  /// carry: the received bytes, except that an empty map counts as the
-  /// zero-length byte string RFC 9052 §3 writes for it, so a sender that wrote
-  /// `h'A0'` and one that wrote `h''` are covered by the same bytes.
+  /// The protected bytes that Sig_structure, MAC_structure and Enc_structure carry: the received bytes, except that an empty map counts as the zero-length byte string RFC 9052 §3 writes for it, so a sender that wrote `h'A0'` and one that wrote `h''` are covered by the same bytes.
   public var signedProtectedBytes: Data {
     protected.isEmpty ? Data() : protectedBytes
   }
 
   /// The value under `label`, from the protected bucket or else the unprotected one.
+  ///
+  /// - Parameter label: The header label.
+  /// - Returns: The value under `label`.
   public subscript(label: COSELabel) -> CBORValue? {
     protected[label.cborValue] ?? unprotected[label.cborValue]
   }
 
-  /// The `alg` parameter. A signature or MAC is only as trustworthy as its
-  /// algorithm, so by default it must be protected; pass `false` to also read it
-  /// from the unprotected bucket.
+  /// The `alg` parameter.
   ///
-  /// Throws ``COSEError/invalidFormat(_:)`` when `alg` is missing from the buckets read, or is not
-  /// an integer or a text string.
+  /// A signature or MAC is only as trustworthy as its algorithm, so by default it must be protected.
+  ///
+  /// - Parameter requireProtected: Pass `false` to also read `alg` from the unprotected bucket.
+  /// - Returns: The algorithm.
+  /// - Throws: ``COSEError/invalidFormat(_:)`` when `alg` is missing from the buckets read, or is not an integer or a text string.
   public func algorithm(requireProtected: Bool = true) throws(COSEError) -> COSEAlgorithm {
     let label = COSELabel.algorithm.cborValue
     guard let value = protected[label] ?? (requireProtected ? nil : unprotected[label]) else {
@@ -103,8 +100,12 @@ public struct COSEHeaders: Hashable, Sendable {
     (protected[COSELabel.critical.cborValue]?.arrayValue ?? []).compactMap { COSELabel(cbor: $0) }
   }
 
-  /// Refuses headers that list a critical label outside `understood` (RFC 9052 §3.1). `alg` and
-  /// `crit`, which this package processes itself, are always understood.
+  /// Refuses headers that list a critical label outside `understood` (RFC 9052 §3.1).
+  ///
+  /// `alg` and `crit`, which this package processes itself, are always understood.
+  ///
+  /// - Parameter understood: The labels the caller understands.
+  /// - Throws: ``COSEError/criticalHeaderNotUnderstood(_:)`` for a critical label outside `understood`.
   public func requireUnderstood(_ understood: Set<COSELabel>) throws(COSEError) {
     for label in criticalLabels where label != .algorithm && label != .critical && !understood.contains(label) {
       throw .criticalHeaderNotUnderstood(label)
@@ -124,9 +125,7 @@ public struct COSEHeaders: Hashable, Sendable {
     try self.init(protectedBytes: protectedBytes, unprotected: unprotected, options: options)
   }
 
-  /// The map of `bytes` when it is a definite-length map of at most 23 pairs whose keys and values
-  /// are all integers from -24 to 23, the shape of `{1: -7}`; `nil` for anything else, which the
-  /// CBOR decoder then reads and judges.
+  /// The map of `bytes` when it is a definite-length map of at most 23 pairs whose keys and values are all integers from -24 to 23, the shape of `{1: -7}`; `nil` for anything else, which the CBOR decoder then reads and judges.
   private static func smallIntegerMap(_ bytes: Data) -> CBORMap? {
     bytes.withUnsafeBytes { raw -> CBORMap? in
       guard let first = raw.first, first >> 5 == 5, first & 0x1F < 24 else { return nil }
@@ -177,8 +176,9 @@ public struct COSEHeaders: Hashable, Sendable {
     }
   }
 
-  /// Refuses a `content type`, `kid`, `IV` or `Partial IV` of another type than RFC 9052 Table 3
-  /// gives it. Labels this package does not interpret are left as they are.
+  /// Refuses a `content type`, `kid`, `IV` or `Partial IV` of another type than RFC 9052 Table 3 gives it.
+  ///
+  /// Labels this package does not interpret are left as they are.
   private static func checkType(of value: CBORValue, at label: CBORValue) throws(COSEError) {
     switch label.int64Value {
     case 3:

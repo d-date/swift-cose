@@ -1,29 +1,35 @@
 import CBOR
 
-/// An integer or text value from an IANA COSE registry. The registries are
-/// open, so these types are structs and anyone can mint a value: nothing here
-/// is a closed enum. Minor releases add registered values as statics, so a
-/// package that adds its own publicly should give them a prefix, or keep them
-/// internal.
+/// An integer or text value from an IANA COSE registry.
+///
+/// The registries are open, so these types are structs and anyone can mint a value: nothing here is a closed enum. Minor releases add registered values as statics, so a package that adds its own publicly should give them a prefix, or keep them internal.
 public protocol COSEIdentifier: Hashable, Sendable, ExpressibleByIntegerLiteral, ExpressibleByStringLiteral, CustomStringConvertible {
   /// The identifier as a CBOR integer or text string.
   var cborValue: CBORValue { get }
-  /// `value` must be an integer or a text string; use ``init(cbor:)`` for untrusted input.
+  /// Use ``init(cbor:)`` for untrusted input.
+  ///
+  /// - Parameter value: The CBOR value, which must be an integer or a text string.
   init(uncheckedCBORValue value: CBORValue)
 }
 
 extension COSEIdentifier {
   /// The integer identifier `value`.
+  ///
+  /// - Parameter value: The integer.
   public init(_ value: Int64) {
     self.init(uncheckedCBORValue: CBORValue(value))
   }
 
   /// The text identifier `value`.
+  ///
+  /// - Parameter value: The text.
   public init(_ value: String) {
     self.init(uncheckedCBORValue: .text(value))
   }
 
   /// `nil` unless `value` is an integer that fits `Int64` or a text string.
+  ///
+  /// - Parameter value: The CBOR value to read.
   public init?(cbor value: CBORValue) {
     switch value {
     case .text: break
@@ -33,11 +39,15 @@ extension COSEIdentifier {
   }
 
   /// The integer identifier written as a literal, as in `let es256: COSEAlgorithm = -7`.
+  ///
+  /// - Parameter value: The literal's value.
   public init(integerLiteral value: Int64) {
     self.init(value)
   }
 
   /// The text identifier written as a literal.
+  ///
+  /// - Parameter value: The literal's value.
   public init(stringLiteral value: String) {
     self.init(value)
   }

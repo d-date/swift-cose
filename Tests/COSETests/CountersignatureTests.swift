@@ -58,8 +58,7 @@ private enum AppendixA {
   )
   static let a51ToBeSigned =
     "8672436F756E7465725369676E6174757265563243A1010543A101274054546869732069732074686520636F6E74656E742E8158202BDCC89F058216B8A208DDC6D8B54AA91F48BD63484986565105C9AD5A6682F6"
-  /// A.6.1, a countersignature on a COSE_Mac0. The RFC gives its size as 159 bytes, that of A.5.1;
-  /// its diagnostic notation encodes to 139, and the countersignature verifies over those.
+  /// A.6.1, a countersignature on a COSE_Mac0. The RFC gives its size as 159 bytes, that of A.5.1; its diagnostic notation encodes to 139, and the countersignature verifies over those.
   static let a61 = hex(
     "D18443A10105A10B8343A10127A1044231315840968A315DF6B4F26362E11F4CFD2F2F4E76232F39657BF1598837FF9332CDDD7581E248116549451F81EF823DA5974F885B681D3D6E38FC4142D8F8E9E7DC8F0D54546869732069732074686520636F6E74656E742E5820A1A848D3471F9D61EE49018D244C824772F223AD4F935293F1789FC3A08D8C58"
   )
@@ -67,8 +66,7 @@ private enum AppendixA {
     "8672436F756E7465725369676E6174757265563243A1010543A101274054546869732069732074686520636F6E74656E742E815820A1A848D3471F9D61EE49018D244C824772F223AD4F935293F1789FC3A08D8C58"
 }
 
-/// Values made from the A.4.1 and A.6.1 targets by an encoder and an Ed25519 signer outside this
-/// package (Python and OpenSSL), with the Ed25519 key above.
+/// Values made from the A.4.1 and A.6.1 targets by an encoder and an Ed25519 signer outside this package (Python and OpenSSL), with the Ed25519 key above.
 private enum Made {
   /// Label 12 on the A.6.1 COSE_Mac0.
   static let abbreviatedMac0ToBeSigned =
@@ -105,9 +103,7 @@ private enum Made {
   )
 }
 
-/// Signs only `message`, with a recorded `signature`, so that the bytes a countersignature is made
-/// over and the message it goes into can be checked exactly on every platform, including those
-/// where Ed25519 and ECDSA signatures are randomized.
+/// Signs only `message`, with a recorded `signature`, so that the bytes a countersignature is made over and the message it goes into can be checked exactly on every platform, including those where Ed25519 and ECDSA signatures are randomized.
 private struct Replay: COSESigner {
   let algorithm: COSEAlgorithm
   let message: Data
@@ -141,8 +137,7 @@ private struct NeverVerifies: COSEVerifier {
   }
 }
 
-/// The `Countersign_structure` that ``COSECountersignable/verifyCountersignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:options:)``
-/// checks the countersignature at `index` over.
+/// The `Countersign_structure` that `COSECountersignable/verifyCountersignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:options:)` checks the countersignature at `index` over.
 private func toBeSigned(_ target: some COSECountersignable, at index: Int = 0, v1: Bool = false) throws -> Data {
   let countersignature = try (v1 ? target.v1Countersignatures() : target.countersignatures())[index]
   let content = try target.countersignedContent(detachedPayload: nil)
@@ -233,8 +228,7 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     try countersignAgain(message, expected: AppendixA.a61, toBeSigned: AppendixA.a61ToBeSigned)
   }
 
-  /// Takes label 11 off an Ed25519 example and countersigns it again, with the recorded signature
-  /// and with the key. Ed25519 is deterministic, but CryptoKit randomizes it.
+  /// Takes label 11 off an Ed25519 example and countersigns it again, with the recorded signature and with the key. Ed25519 is deterministic, but CryptoKit randomizes it.
   private func countersignAgain<Target: COSECountersignable & Hashable>(_ message: Target, expected: Data, toBeSigned: String) throws {
     let bare = try removing(.countersignatureV2, from: message)
     #expect(try bare.countersignatures().isEmpty)
@@ -727,8 +721,7 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     var reencoded: Data
   }
 
-  /// The structure that carries the vector's countersignatures: the message, a signer of a
-  /// COSE_Sign or a recipient of a COSE_Encrypt.
+  /// The structure that carries the vector's countersignatures: the message, a signer of a COSE_Sign or a recipient of a COSE_Encrypt.
   private func found(_ vector: Vector) throws -> Found {
     let bytes = vector.output
     let tagged = bytes.first.map { $0 >> 5 == 6 } ?? false

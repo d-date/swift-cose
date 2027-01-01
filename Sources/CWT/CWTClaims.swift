@@ -7,8 +7,9 @@ import COSE
   import Foundation
 #endif
 
-/// NumericDate (RFC 8392 §2): seconds since 1970-01-01T00:00:00Z, as an integer
-/// or a floating-point number. The form read is the form written back.
+/// NumericDate (RFC 8392 §2): seconds since 1970-01-01T00:00:00Z, as an integer or a floating-point number.
+///
+/// The form read is the form written back.
 public enum CWTNumericDate: Hashable, Sendable {
   /// Whole seconds, written as a CBOR integer.
   case integer(Int64)
@@ -27,6 +28,8 @@ public enum CWTNumericDate: Hashable, Sendable {
   public var date: Date { Date(timeIntervalSince1970: secondsSinceEpoch) }
 
   /// An integer when `date` is a whole number of seconds, a floating-point number otherwise.
+  ///
+  /// - Parameter date: The time to represent.
   public init(_ date: Date) {
     let seconds = date.timeIntervalSince1970
     if let whole = Int64(exactly: seconds) {
@@ -62,11 +65,11 @@ public enum CWTNumericDate: Hashable, Sendable {
 
 /// A CWT Claims Set (RFC 8392 §3, §4): a CBOR map with integer or text keys.
 ///
-/// The registered claims are typed and checked when the set is read or built.
-/// Every other claim stays in the map as it came, so it survives a round trip.
+/// The registered claims are typed and checked when the set is read or built. Every other claim stays in the map as it came, so it survives a round trip.
 public struct CWTClaims: Hashable, Sendable {
-  /// Every claim, in the order read or set. It changes only through the typed properties and
-  /// ``set(_:for:)``.
+  /// Every claim, in the order read or set.
+  ///
+  /// It changes only through the typed properties and ``set(_:for:)``.
   public private(set) var map: CBORMap
 
   /// An empty Claims Set.
@@ -74,10 +77,10 @@ public struct CWTClaims: Hashable, Sendable {
     map = CBORMap()
   }
 
-  /// Reads a Claims Set. Throws ``CWTError/invalidFormat(_:)`` for a non-map, a key that is not
-  /// an integer or a text string, or a registered claim (RFC 8392 §3.1) of the wrong type: `iss`
-  /// and `sub` text, `aud` text or a non-empty array of text, `exp`, `nbf` and `iat` a finite
-  /// NumericDate, `cti` bytes.
+  /// Reads a Claims Set.
+  ///
+  /// - Parameter value: The CBOR value to read.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for a non-map, a key that is not an integer or a text string, or a registered claim (RFC 8392 §3.1) of the wrong type: `iss` and `sub` text, `aud` text or a non-empty array of text, `exp`, `nbf` and `iat` a finite NumericDate, `cti` bytes.
   public init(_ value: CBORValue) throws(CWTError) {
     guard let map = value.mapValue else { throw .invalidFormat("The Claims Set must be a CBOR map") }
     for entry in map {
@@ -87,8 +90,12 @@ public struct CWTClaims: Hashable, Sendable {
     self.map = map
   }
 
-  /// Decodes `data` and reads it as ``init(_:)`` does. Malformed CBOR throws
-  /// ``CWTError/invalidFormat(_:)``.
+  /// Decodes `data` and reads it as ``init(_:)`` does.
+  ///
+  /// - Parameters:
+  ///   - data: The encoded Claims Set.
+  ///   - options: The options for decoding `data`.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for malformed CBOR.
   public init(decoding data: Data, options: CBORDecodingOptions = CBORDecodingOptions()) throws(CWTError) {
     do {
       try self.init(try CBORValue(decoding: data, options: options))
@@ -104,23 +111,25 @@ public struct CWTClaims: Hashable, Sendable {
   /// The Claims Set encoded as CBOR, its claims in map order.
   public var encoded: Data { cborValue.encoded }
 
-  /// `iss` (1). Setting `nil` removes the claim.
+  /// `iss` (1).
+  ///
+  /// Setting `nil` removes the claim.
   public var issuer: String? {
     get { map[1]?.textValue }
     set { replace(1, newValue.map { .text($0) }) }
   }
 
-  /// `sub` (2). Setting `nil` removes the claim.
+  /// `sub` (2).
+  ///
+  /// Setting `nil` removes the claim.
   public var subject: String? {
     get { map[2]?.textValue }
     set { replace(2, newValue.map { .text($0) }) }
   }
 
   /// The audience as a list, whether it was written as one string or an array.
-  /// Setting one audience writes a string, several write an array, and an empty list
-  /// removes the claim as `nil` does. RFC 7519 §4.1.3 lets any recipient accept a token without
-  /// `aud`, though ``validateAudience(_:)`` refuses one, so check a computed list for emptiness
-  /// before assigning it. An empty `aud` array is refused when read.
+  ///
+  /// Setting one audience writes a string, several write an array, and an empty list removes the claim as `nil` does. RFC 7519 §4.1.3 lets any recipient accept a token without `aud`, though ``validateAudience(_:)`` refuses one, so check a computed list for emptiness before assigning it. An empty `aud` array is refused when read.
   public var audience: [String]? {
     get {
       switch map[3] {
@@ -135,9 +144,9 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
-  /// `exp` (4), the time from which the token is expired. Setting `nil` removes the claim.
-  /// Setting a date that is not finite stops the program, since a NumericDate is finite
-  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
+  /// `exp` (4), the time from which the token is expired.
+  ///
+  /// Setting `nil` removes the claim. Setting a date that is not finite stops the program, since a NumericDate is finite (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var expirationTime: CWTNumericDate? {
     get { map[4].flatMap { CWTNumericDate(cbor: $0) } }
     set {
@@ -146,9 +155,9 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
-  /// `nbf` (5), the time before which the token is not valid. Setting `nil` removes the claim.
-  /// Setting a date that is not finite stops the program, since a NumericDate is finite
-  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
+  /// `nbf` (5), the time before which the token is not valid.
+  ///
+  /// Setting `nil` removes the claim. Setting a date that is not finite stops the program, since a NumericDate is finite (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var notBefore: CWTNumericDate? {
     get { map[5].flatMap { CWTNumericDate(cbor: $0) } }
     set {
@@ -157,9 +166,9 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
-  /// `iat` (6), the time the token was issued. Setting `nil` removes the claim.
-  /// Setting a date that is not finite stops the program, since a NumericDate is finite
-  /// (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
+  /// `iat` (6), the time the token was issued.
+  ///
+  /// Setting `nil` removes the claim. Setting a date that is not finite stops the program, since a NumericDate is finite (RFC 8392 §2); ``set(_:for:)`` refuses one with an error instead.
   public var issuedAt: CWTNumericDate? {
     get { map[6].flatMap { CWTNumericDate(cbor: $0) } }
     set {
@@ -168,27 +177,43 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
-  /// `cti` (7), the token's unique identifier. Setting `nil` removes the claim.
+  /// `cti` (7), the token's unique identifier.
+  ///
+  /// Setting `nil` removes the claim.
   public var cwtID: Data? {
     get { map[7]?.bytesValue }
     set { replace(7, newValue.map { .bytes($0) }) }
   }
 
   /// Any claim, registered or not.
+  ///
+  /// - Parameter label: The claim's key.
+  /// - Returns: The claim's value, or `nil` when the set has no such claim.
   public subscript(label: COSELabel) -> CBORValue? {
     map[label.cborValue]
   }
 
-  /// Sets or, with `nil`, removes a claim. A registered claim must have the type RFC 8392 §4 gives it.
+  /// Sets or, with `nil`, removes a claim.
+  ///
+  /// A registered claim must have the type RFC 8392 §4 gives it.
+  ///
+  /// - Parameters:
+  ///   - value: The claim's value, or `nil` to remove the claim.
+  ///   - label: The claim's key.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for a registered claim of the wrong type.
   public mutating func set(_ value: CBORValue?, for label: COSELabel) throws(CWTError) {
     if let value { try Self.validate(label.cborValue, value) }
     replace(label.cborValue, value)
   }
 
-  /// Checks `exp` and `nbf` against `now`, allowing `leeway` seconds of clock difference
-  /// either way. The token is expired from `exp` on. An `exp`, `nbf` or `iat`, `now` or
-  /// `leeway` that is not a finite number, and a negative `leeway`, fail the check; `iat`
-  /// is not compared with `now`.
+  /// Checks `exp` and `nbf` against `now`, allowing `leeway` seconds of clock difference either way.
+  ///
+  /// The token is expired from `exp` on. An `exp`, `nbf` or `iat`, `now` or `leeway` that is not a finite number, and a negative `leeway`, fail the check; `iat` is not compared with `now`.
+  ///
+  /// - Parameters:
+  ///   - now: The time to check against.
+  ///   - leeway: The seconds of clock difference allowed either way.
+  /// - Throws: ``CWTError/invalidFormat(_:)`` for a `now`, `leeway` or `iat` that is not finite, or a negative `leeway`; ``CWTError/expired`` when `exp` fails the check; ``CWTError/notYetValid`` when `nbf` fails it.
   public func validateTime(at now: Date, leeway: TimeInterval = 0) throws(CWTError) {
     let seconds = now.timeIntervalSince1970
     guard seconds.isFinite else { throw .invalidFormat("The time to check against is not finite") }
@@ -203,24 +228,26 @@ public struct CWTClaims: Hashable, Sendable {
     }
   }
 
-  /// Checks that `iss` is `issuer`. The two are compared as UTF-8 bytes, so case counts and no
-  /// Unicode or URI normalisation is applied (RFC 7519 §2, StringOrURI). A missing `iss` fails.
+  /// Checks that `iss` is `issuer`.
   ///
-  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been
-  /// checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  /// The two are compared as UTF-8 bytes, so case counts and no Unicode or URI normalisation is applied (RFC 7519 §2, StringOrURI). A missing `iss` fails.
   ///
-  /// Throws ``CWTError/issuerMismatch``.
+  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// - Parameter issuer: The issuer that `iss` must be.
+  /// - Throws: ``CWTError/issuerMismatch``.
   public func validateIssuer(_ issuer: String) throws(CWTError) {
     guard map[1] == .text(issuer) else { throw .issuerMismatch }
   }
 
-  /// Checks that `aud` is `audience`, or an array that holds it at any position, compared as
-  /// ``validateIssuer(_:)`` compares. A missing `aud` fails.
+  /// Checks that `aud` is `audience`, or an array that holds it at any position, compared as ``validateIssuer(_:)`` compares.
   ///
-  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been
-  /// checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  /// A missing `aud` fails.
   ///
-  /// Throws ``CWTError/audienceMismatch``.
+  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  ///
+  /// - Parameter audience: The audience that `aud` must be or hold.
+  /// - Throws: ``CWTError/audienceMismatch``.
   public func validateAudience(_ audience: String) throws(CWTError) {
     let expected = CBORValue.text(audience)
     guard map[3] == expected || map[3]?.arrayValue?.contains(expected) == true else { throw .audienceMismatch }

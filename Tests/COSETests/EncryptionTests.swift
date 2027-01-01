@@ -5,8 +5,7 @@ import Testing
 
 @testable import COSE
 
-/// A content key that "encrypts" to the nonce followed by the additional authenticated data, so a
-/// test sees exactly what `encrypt` hands a key, and opens anything.
+/// A content key that "encrypts" to the nonce followed by the additional authenticated data, so a test sees exactly what `encrypt` hands a key, and opens anything.
 private struct EchoKey: COSEContentKey {
   var baseIV: Data?
 
@@ -48,8 +47,7 @@ private struct EchoKey: COSEContentKey {
     #expect(try COSEEncrypt(decoding: enveloped.encoded()).decrypt(using: key) == plaintext)
   }
 
-  /// RFC 9053 §4.1.1: the default nonce is drawn for every message, so a key never seals two
-  /// messages under one nonce. Two draws of 96 bits collide with probability 2^-96.
+  /// RFC 9053 §4.1.1: the default nonce is drawn for every message, so a key never seals two messages under one nonce. Two draws of 96 bits collide with probability 2^-96.
   @Test func theDefaultNonceIsNewForEveryMessage() throws {
     let first = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
     let second = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
@@ -74,8 +72,7 @@ private struct EchoKey: COSEContentKey {
     #expect(throws: COSEError.invalidKey(message)) { try sealed.decrypt(using: wrong) }
   }
 
-  /// HMAC, direct, AES-CCM, and the AES-CTR and AES-CBC of RFC 9459 are refused even when
-  /// `allowedAlgorithms` names them and the key would open anything (RFC 9053 erratum 8061).
+  /// HMAC, direct, AES-CCM, and the AES-CTR and AES-CBC of RFC 9459 are refused even when `allowedAlgorithms` names them and the key would open anything (RFC 9053 erratum 8061).
   @Test(arguments: [COSEAlgorithm.hmacSHA256, .direct, 10, -65534, -65531, .es256, "A128GCM"])
   func onlyTheAEADAlgorithmsAreTaken(algorithm: COSEAlgorithm) throws {
     #expect(throws: COSEError.unsupportedAlgorithm(algorithm)) { try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: algorithm, using: EchoKey()) }
@@ -155,8 +152,7 @@ private struct EchoKey: COSEContentKey {
     #expect(echoed.ciphertext?.prefix(12) == hex("760AD09A5E3A7F6CFFFFFFFF"))
   }
 
-  /// RFC 9052 §3.1 and §7.1: the Base IV is combined with a Partial IV only, so under a key that
-  /// has one a full IV is still the nonce as it is.
+  /// RFC 9052 §3.1 and §7.1: the Base IV is combined with a Partial IV only, so under a key that has one a full IV is still the nonce as it is.
   @Test func aFullIVIsNotXORedIntoTheBaseIV() throws {
     let withBase = try COSEKey.symmetric(key, baseIV: hex("89F52F65A1C5809300000000")).contentKey()
     let plain = try encrypt0()
@@ -244,8 +240,7 @@ private struct EchoKey: COSEContentKey {
     #expect(bare.ciphertext != (try encrypt0().ciphertext))
   }
 
-  /// RFC 9052 §8.5.1 and RFC 9053 §6.1.1: `alg` -6, an empty protected header, an empty
-  /// ciphertext, no recipients, and no other mode on the message.
+  /// RFC 9052 §8.5.1 and RFC 9053 §6.1.1: `alg` -6, an empty protected header, an empty ciphertext, no recipients, and no other mode on the message.
   @Test func everyRecipientMustBeDirect() throws {
     let message = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, nonce: .iv(iv), using: key)
     func with(_ recipients: [COSERecipient]) throws -> COSEEncrypt {

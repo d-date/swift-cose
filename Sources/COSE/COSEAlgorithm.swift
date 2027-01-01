@@ -2,54 +2,63 @@ import CBOR
 
 /// A COSE algorithm identifier (RFC 9053 and the IANA registry).
 ///
-/// The type is open: a package that implements an algorithm this one does not
-/// declares it next to its own verifier. Minor releases add registered
-/// algorithms, so give a public declaration a prefix or keep it internal. With a
-/// private-use value, below -65536,
+/// The type is open: a package that implements an algorithm this one does not declares it next to its own verifier. Minor releases add registered algorithms, so give a public declaration a prefix or keep it internal. With a private-use value, below -65536,
 ///
-///     extension COSEAlgorithm {
-///       static let acmeSignature: COSEAlgorithm = -65537
-///     }
+/// ```swift
+/// extension COSEAlgorithm {
+///   static let acmeSignature: COSEAlgorithm = -65537
+/// }
+/// ```
 public struct COSEAlgorithm: COSEIdentifier {
   /// The identifier as a CBOR integer or text string.
   public let cborValue: CBORValue
 
-  /// `value` as it is, unchecked: it must be an integer or a text string. Use
-  /// ``COSEIdentifier/init(cbor:)`` for untrusted input.
+  /// `value` as it is, unchecked.
+  ///
+  /// Use ``COSEIdentifier/init(cbor:)`` for untrusted input.
+  ///
+  /// - Parameter value: The CBOR value, which must be an integer or a text string.
   public init(uncheckedCBORValue value: CBORValue) {
     cborValue = value
   }
 
-  /// ES256 (-7): ECDSA with SHA-256 (RFC 9053 §2.1). P-256 keys sign and verify it. The IANA
-  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
-  /// ``esp256`` is the fully-specified identifier for P-256.
+  /// ES256 (-7): ECDSA with SHA-256 (RFC 9053 §2.1).
+  ///
+  /// P-256 keys sign and verify it. The IANA registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2); ``esp256`` is the fully-specified identifier for P-256.
   public static let es256: COSEAlgorithm = -7
-  /// ES384 (-35): ECDSA with SHA-384 (RFC 9053 §2.1). P-384 keys sign and verify it. The IANA
-  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
-  /// ``esp384`` is the fully-specified identifier for P-384.
+  /// ES384 (-35): ECDSA with SHA-384 (RFC 9053 §2.1).
+  ///
+  /// P-384 keys sign and verify it. The IANA registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2); ``esp384`` is the fully-specified identifier for P-384.
   public static let es384: COSEAlgorithm = -35
-  /// ES512 (-36): ECDSA with SHA-512 (RFC 9053 §2.1). P-521 keys sign and verify it. The IANA
-  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
-  /// ``esp512`` is the fully-specified identifier for P-521.
+  /// ES512 (-36): ECDSA with SHA-512 (RFC 9053 §2.1).
+  ///
+  /// P-521 keys sign and verify it. The IANA registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2); ``esp512`` is the fully-specified identifier for P-521.
   public static let es512: COSEAlgorithm = -36
-  /// EdDSA (-8) (RFC 9053 §2.2). Ed25519 keys sign and verify it. The IANA
-  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
-  /// ``ed25519`` is the fully-specified identifier for Ed25519.
+  /// EdDSA (-8) (RFC 9053 §2.2).
+  ///
+  /// Ed25519 keys sign and verify it. The IANA registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2); ``ed25519`` is the fully-specified identifier for Ed25519.
   public static let eddsa: COSEAlgorithm = -8
 
-  /// ESP256 (-9): ECDSA on P-256 with SHA-256, fully specified (RFC 9864): the curve is part of
-  /// the identifier. P-256 keys verify it; sign with it through ``COSESigner/declaring(_:)``.
+  /// ESP256 (-9): ECDSA on P-256 with SHA-256, fully specified (RFC 9864): the curve is part of the identifier.
+  ///
+  /// P-256 keys verify it; sign with it through ``COSESigner/declaring(_:)``.
   public static let esp256: COSEAlgorithm = -9
-  /// ESP384 (-51): ECDSA on P-384 with SHA-384, fully specified (RFC 9864). P-384 keys verify it.
+  /// ESP384 (-51): ECDSA on P-384 with SHA-384, fully specified (RFC 9864).
+  ///
+  /// P-384 keys verify it.
   public static let esp384: COSEAlgorithm = -51
-  /// ESP512 (-52): ECDSA on P-521 with SHA-512, fully specified (RFC 9864). P-521 keys verify it.
+  /// ESP512 (-52): ECDSA on P-521 with SHA-512, fully specified (RFC 9864).
+  ///
+  /// P-521 keys verify it.
   public static let esp512: COSEAlgorithm = -52
-  /// Ed25519 (-19): EdDSA on Ed25519, fully specified (RFC 9864). Ed25519 keys verify it.
+  /// Ed25519 (-19): EdDSA on Ed25519, fully specified (RFC 9864).
+  ///
+  /// Ed25519 keys verify it.
   public static let ed25519: COSEAlgorithm = -19
 
-  /// HMAC 256/64 (4): HMAC with SHA-256, tag truncated to 8 bytes (RFC 9053 §3.1). MAC
-  /// verification takes it only when `allowedAlgorithms` names it or the authenticator comes
-  /// from a ``COSEKey`` whose `alg` is HMAC 256/64.
+  /// HMAC 256/64 (4): HMAC with SHA-256, tag truncated to 8 bytes (RFC 9053 §3.1).
+  ///
+  /// MAC verification takes it only when `allowedAlgorithms` names it or the authenticator comes from a ``COSEKey`` whose `alg` is HMAC 256/64.
   public static let hmacSHA256Truncated64: COSEAlgorithm = 4
   /// HMAC 256/256 (5): HMAC with SHA-256, a 32-byte tag (RFC 9053 §3.1).
   public static let hmacSHA256: COSEAlgorithm = 5
@@ -67,8 +76,9 @@ public struct COSEAlgorithm: COSEIdentifier {
   /// ChaCha20/Poly1305 (24): a 32-byte key, a 12-byte nonce and a 16-byte tag (RFC 9053 §4.3).
   public static let chaCha20Poly1305: COSEAlgorithm = 24
 
-  /// direct (-6): a recipient algorithm, not a content one. The key the sender and recipient
-  /// already share is the content key (RFC 9053 §6.1.1). ``COSEEncrypt`` writes and reads it.
+  /// direct (-6): a recipient algorithm, not a content one.
+  ///
+  /// The key the sender and recipient already share is the content key (RFC 9053 §6.1.1). ``COSEEncrypt`` writes and reads it.
   public static let direct: COSEAlgorithm = -6
 
   /// The registry name, such as `ES256`, `HMAC 256/64` or `A128GCM`, for a signature, HMAC or

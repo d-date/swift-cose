@@ -3,8 +3,7 @@ import Crypto
 import Foundation
 import Testing
 
-/// A 32-byte key also checks HMAC 256/256, so a sender's `alg` must not pick
-/// the 8-byte HMAC 256/64 tag unless the caller or the key asks for it.
+/// A 32-byte key also checks HMAC 256/256, so a sender's `alg` must not pick the 8-byte HMAC 256/64 tag unless the caller or the key asks for it.
 @Suite struct TruncatedMACTests {
   private let payload = Data("This is the content.".utf8)
   private let raw = SymmetricKey(data: Data(repeating: 7, count: 32))
