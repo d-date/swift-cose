@@ -48,6 +48,18 @@ private struct EchoKey: COSEContentKey {
     #expect(try COSEEncrypt(decoding: enveloped.encoded()).decrypt(using: key) == plaintext)
   }
 
+  /// RFC 9053 §4.1.1: the default nonce is drawn for every message, so a key never seals two
+  /// messages under one nonce. Two draws of 96 bits collide with probability 2^-96.
+  @Test func theDefaultNonceIsNewForEveryMessage() throws {
+    let first = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    let second = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    #expect(first.headers.iv != second.headers.iv && first.ciphertext != second.ciphertext)
+
+    let firstEnveloped = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    let secondEnveloped = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: key)
+    #expect(firstEnveloped.headers.iv != secondEnveloped.headers.iv && firstEnveloped.ciphertext != secondEnveloped.ciphertext)
+  }
+
   @Test(arguments: [
     (COSEAlgorithm.a128GCM, 32, "A128GCM needs a key of 16 bytes"),
     (.a192GCM, 16, "A192GCM needs a key of 24 bytes"),
@@ -141,6 +153,17 @@ private struct EchoKey: COSEContentKey {
 
     let echoed = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, nonce: .partialIV(Data(repeating: 0xFF, count: 12)), using: EchoKey(baseIV: baseIV))
     #expect(echoed.ciphertext?.prefix(12) == hex("760AD09A5E3A7F6CFFFFFFFF"))
+  }
+
+  /// RFC 9052 §3.1 and §7.1: the Base IV is combined with a Partial IV only, so under a key that
+  /// has one a full IV is still the nonce as it is.
+  @Test func aFullIVIsNotXORedIntoTheBaseIV() throws {
+    let withBase = try COSEKey.symmetric(key, baseIV: hex("89F52F65A1C5809300000000")).contentKey()
+    let plain = try encrypt0()
+    #expect(try plain.decrypt(using: withBase) == plaintext)
+    let sealed = try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, nonce: .iv(iv), using: withBase)
+    #expect(sealed.headers.unprotected == [5: .bytes(iv)] && sealed.ciphertext == plain.ciphertext)
+    #expect(try COSEEncrypt0.encrypt(plaintext: plaintext, algorithm: .a256GCM, using: withBase).decrypt(using: key) == plaintext)
   }
 
   @Test func aPartialIVNeedsATwelveByteBaseIVAndAtMostTwelveBytes() throws {
