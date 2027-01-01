@@ -91,7 +91,7 @@ jobs:
           # A test that never resumes lets its runner exit 0 with no summary, so each test target
           # must print one.
           expected=$(swift package dump-package | jq '[.targets[] | select(.type == "test")] | length')
-          passed=$(grep -cE 'Test run with [0-9]+ tests?( in [0-9]+ suites?)? passed after' "$RUNNER_TEMP/wasi-test.log" || true)
+          passed=$(grep -cE 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after' "$RUNNER_TEMP/wasi-test.log" || true)
           if [ "$passed" -ne "$expected" ]; then
             echo "::error::$passed of $expected test targets printed Swift Testing's passed summary"
             exit 1
