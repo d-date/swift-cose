@@ -664,6 +664,14 @@ private typealias Verifier = CWT.Verifier
     try CWT.encrypted(content, algorithm: .a128GCM, nonce: .iv(iv), using: key ?? self.key)
   }
 
+  /// `content` under A128GCM from each builder, so a check covers COSE_Encrypt0 and COSE_Encrypt.
+  private func bothKinds(_ content: CWTContent, protected: CBORMap = CBORMap()) throws -> [CWT] {
+    [
+      try CWT.encrypted(content, algorithm: .a128GCM, protected: protected, using: key),
+      try CWT.encrypted(content, algorithm: .a128GCM, protected: protected, recipientKeyID: nil, using: key),
+    ]
+  }
+
   // The expected bytes of both builders come from AES-GCM written over single-block
   // `openssl enc -aes-128-ecb` calls, not from swift-crypto.
   @Test func encrypt0IsTheA1ClaimsUnderA128GCM() throws {
@@ -748,10 +756,11 @@ private typealias Verifier = CWT.Verifier
   }
 
   @Test func onlyAnAEADAlgorithmThatIsAllowedDecrypts() throws {
-    let token = try encrypt0(.claims(claims))
-    #expect(throws: CWTError.cose(.unsupportedAlgorithm(.a128GCM))) { try token.verifiedContent(using: .decryption(key), options: .init(allowedAlgorithms: [.a256GCM])) }
-    #expect(try token.verifiedContent(using: .decryption(key), options: .init(allowedAlgorithms: [.a128GCM])) == .claims(claims))
-    guard case .encrypt0(let message) = token else {
+    for token in try bothKinds(.claims(claims)) {
+      #expect(throws: CWTError.cose(.unsupportedAlgorithm(.a128GCM))) { try token.verifiedContent(using: .decryption(key), options: .init(allowedAlgorithms: [.a256GCM])) }
+      #expect(try token.verifiedContent(using: .decryption(key), options: .init(allowedAlgorithms: [.a128GCM])) == .claims(claims))
+    }
+    guard case .encrypt0(let message) = try encrypt0(.claims(claims)) else {
       Issue.record("not Encrypt0")
       return
     }
@@ -781,16 +790,25 @@ private typealias Verifier = CWT.Verifier
       #expect(try token.verifiedContent(using: .decryption(key), options: .init(externalAAD: aad)) == .nested(signed))
       #expect(throws: CWTError.cose(.decryptionFailed)) { try token.verifiedContent(using: .decryption(key)) }
     }
+    // Both builders keep alg protected, so one in the unprotected header is refused.
+    expect({ try CWT.encrypted(.claims(claims), algorithm: .a128GCM, unprotected: [1: 1], using: key) }, throws: .cose(.invalidFormat("")))
+    expect({ try CWT.encrypted(.claims(claims), algorithm: .a128GCM, unprotected: [1: 1], recipientKeyID: nil, using: key) }, throws: .cose(.invalidFormat("")))
   }
 
   @Test func theOptionsReachTheDecryption() throws {
-    let unprotected = CWT.encrypt0(try COSEEncrypt0.encrypt(plaintext: claims.encoded, algorithm: .a128GCM, unprotected: [1: 1], requireProtectedAlgorithm: false, using: key))
-    expect({ try unprotected.verifiedContent(using: .decryption(key)) }, throws: .cose(.invalidFormat("")))
-    #expect(try unprotected.verifiedContent(using: .decryption(key), options: .init(requireProtectedAlgorithm: false)) == .claims(claims))
+    let unprotected = [
+      CWT.encrypt0(try COSEEncrypt0.encrypt(plaintext: claims.encoded, algorithm: .a128GCM, unprotected: [1: 1], requireProtectedAlgorithm: false, using: key)),
+      CWT.encrypt(try COSEEncrypt.encrypt(plaintext: claims.encoded, algorithm: .a128GCM, unprotected: [1: 1], requireProtectedAlgorithm: false, using: key)),
+    ]
+    for token in unprotected {
+      expect({ try token.verifiedContent(using: .decryption(key)) }, throws: .cose(.invalidFormat("")))
+      #expect(try token.verifiedContent(using: .decryption(key), options: .init(requireProtectedAlgorithm: false)) == .claims(claims))
+    }
 
-    let critical = try CWT.encrypted(.claims(claims), algorithm: .a128GCM, protected: [2: [100], 100: 1], using: key)
-    #expect(throws: CWTError.cose(.criticalHeaderNotUnderstood(100))) { try critical.verifiedContent(using: .decryption(key)) }
-    #expect(try critical.verifiedContent(using: .decryption(key), options: .init(understoodCriticalLabels: [100])) == .claims(claims))
+    for critical in try bothKinds(.claims(claims), protected: [2: [100], 100: 1]) {
+      #expect(throws: CWTError.cose(.criticalHeaderNotUnderstood(100))) { try critical.verifiedContent(using: .decryption(key)) }
+      #expect(try critical.verifiedContent(using: .decryption(key), options: .init(understoodCriticalLabels: [100])) == .claims(claims))
+    }
 
     let indefinite = CWT.encrypt0(try COSEEncrypt0.encrypt(plaintext: hex("BF01626D65FF"), algorithm: .a128GCM, using: key))
     #expect(try indefinite.verifiedContent(using: .decryption(key)) == .claims(CWTClaims(.map([1: "me"]))))
@@ -830,13 +848,21 @@ private typealias Verifier = CWT.Verifier
   }
 
   @Test func aDetachedCiphertextIsTheDetachedPayload() throws {
-    guard case .encrypt0(let message) = try encrypt0(.claims(claims)) else {
-      Issue.record("not Encrypt0")
-      return
+    for token in try bothKinds(.claims(claims)) {
+      let detached: CWT
+      let ciphertext: Data?
+      switch token {
+      case .encrypt0(let message):
+        (detached, ciphertext) = (.encrypt0(COSEEncrypt0(headers: message.headers, ciphertext: nil)), message.ciphertext)
+      case .encrypt(let message):
+        (detached, ciphertext) = (.encrypt(try COSEEncrypt(headers: message.headers, ciphertext: nil, recipients: message.recipients)), message.ciphertext)
+      default:
+        Issue.record("not encrypted")
+        continue
+      }
+      #expect(try detached.verifiedContent(using: .decryption(key), options: .init(detachedPayload: ciphertext)) == .claims(claims))
+      expect({ try detached.verifiedContent(using: .decryption(key)) }, throws: .cose(.invalidFormat("")))
     }
-    let detached = CWT.encrypt0(COSEEncrypt0(headers: message.headers, ciphertext: nil))
-    #expect(try detached.verifiedContent(using: .decryption(key), options: .init(detachedPayload: message.ciphertext)) == .claims(claims))
-    expect({ try detached.verifiedContent(using: .decryption(key)) }, throws: .cose(.invalidFormat("")))
   }
 
   /// A.6 with A128GCM in place of AES-CCM: the A.3 CWT encrypted under the A.2.1 key's bytes.
