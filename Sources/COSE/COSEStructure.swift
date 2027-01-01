@@ -7,8 +7,9 @@ import CBOR
 #endif
 
 /// The byte strings that COSE signs, authenticates and encrypts over (RFC 9052
-/// §4.4, §5.3, §6.3). Each is written straight into one buffer, as the CBOR
-/// array the RFC describes, without building a `CBORValue` tree first.
+/// §4.4, §5.3, §6.3) and countersigns (RFC 9338 §3.3). Each is written straight
+/// into one buffer, as the CBOR array the RFC describes, without building a
+/// `CBORValue` tree first.
 public enum COSEStructure {
   /// `Sig_structure` for COSE_Sign1.
   public static func signature1(protectedBytes: Data, externalAAD: Data = Data(), payload: Data) -> Data {
@@ -59,16 +60,57 @@ public enum COSEStructure {
     Writer.build(count: 3, context: context.name, protectedBytes, externalAAD)
   }
 
-  /// Writes `[context, strings...]` into one buffer of exactly the size it needs.
+  /// `Countersign_structure` (RFC 9338 §3.3). `bodyProtectedBytes` are those of the structure
+  /// countersigned, and `signProtectedBytes` those of the countersignature, or `nil` for an
+  /// abbreviated one, which has no header of its own. The context follows from the fields:
+  /// `"CounterSignature"`, or `"CounterSignature0"` without `signProtectedBytes`, with `"V2"`
+  /// appended when `otherFields` is not empty.
+  ///
+  /// `otherFields` are the byte strings of the structure after its payload or ciphertext: pass the
+  /// ones ``COSECountersignable/countersignedContent(detachedPayload:)`` returns. Leaving them out on
+  /// a ``COSESign1``, ``COSEMac0`` or ``COSEMac`` gives the RFC 8152 structure, which does not
+  /// cover the signature or tag.
+  public static func countersignature(
+    bodyProtectedBytes: Data,
+    signProtectedBytes: Data?,
+    externalAAD: Data = Data(),
+    payload: Data,
+    otherFields: [Data]
+  ) -> Data {
+    let context: StaticString =
+      switch (signProtectedBytes == nil, otherFields.isEmpty) {
+      case (false, true): "CounterSignature"
+      case (true, true): "CounterSignature0"
+      case (false, false): "CounterSignatureV2"
+      case (true, false): "CounterSignature0V2"
+      }
+    let count: UInt8 = (signProtectedBytes == nil ? 4 : 5) + (otherFields.isEmpty ? 0 : 1)
+    guard let signProtectedBytes else {
+      return Writer.build(count: count, context: context, bodyProtectedBytes, externalAAD, payload, array: otherFields)
+    }
+    return Writer.build(count: count, context: context, bodyProtectedBytes, signProtectedBytes, externalAAD, payload, array: otherFields)
+  }
+
+  /// Writes `[context, strings..., ? [array...]]` into one buffer of exactly the size it needs.
   private struct Writer {
     let base: UnsafeMutableRawPointer
     var offset = 0
 
-    static func build(count: UInt8, context: StaticString, _ first: Data, _ second: Data, _ third: Data? = nil, _ fourth: Data? = nil) -> Data {
+    static func build(
+      count: UInt8,
+      context: StaticString,
+      _ first: Data,
+      _ second: Data,
+      _ third: Data? = nil,
+      _ fourth: Data? = nil,
+      array: [Data] = []
+    ) -> Data {
       var total = 1 + headSize(context.utf8CodeUnitCount) + context.utf8CodeUnitCount
       total += headSize(first.count) + first.count + headSize(second.count) + second.count
       if let third { total += headSize(third.count) + third.count }
       if let fourth { total += headSize(fourth.count) + fourth.count }
+      if !array.isEmpty { total += headSize(array.count) }
+      for item in array { total += headSize(item.count) + item.count }
       var data = Data(count: total)
       data.withUnsafeMutableBytes { buffer in
         var writer = Writer(base: buffer.baseAddress!)
@@ -79,6 +121,8 @@ public enum COSEStructure {
         writer.bytes(second)
         if let third { writer.bytes(third) }
         if let fourth { writer.bytes(fourth) }
+        if !array.isEmpty { writer.head(4, UInt64(array.count)) }
+        for item in array { writer.bytes(item) }
         precondition(writer.offset == total)
       }
       return data

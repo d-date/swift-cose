@@ -27,6 +27,8 @@ ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-D
 
 ``COSEEncrypt0`` and ``COSEEncrypt`` encrypt and decrypt with A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305, through a ``COSEContentKey`` such as `SymmetricKey`. `encrypt` writes a fresh random IV unless a ``COSENonce`` says otherwise. `decrypt` refuses every other `alg` and, on ``COSEEncrypt``, every recipient that is not direct, since this package does not yet recover a key from a recipient.
 
+Every message, signer, recipient and countersignature is a ``COSECountersignable``. `countersigned(using:)` adds an RFC 9338 countersignature under label 11, and `verifyCountersignature(at:using:)` checks one with the rules `verify` uses. To check them all, pass each that `countersignatures()` returns to `verifyCountersignature(_:using:)`. ``COSECountersignature`` reads and writes one on its own, with tag 19.
+
 ### Extending
 
 Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, to ``COSEAuthenticator``, or to ``COSEContentKey``, to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal. This example uses a private-use value, below -65536.
@@ -54,6 +56,11 @@ extension AcmePublicKey: COSEVerifier {
 - ``COSEEncrypt0``
 - ``COSEEncrypt``
 - ``COSERecipient``
+
+### Countersignatures
+
+- ``COSECountersignature``
+- ``COSECountersignable``
 
 ### Headers and Structures
 

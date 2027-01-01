@@ -438,6 +438,12 @@ private typealias Verifier = CWT.Verifier
     #expect(throws: CWTError.cose(.verificationFailed)) { try mac0.verifiedContent(using: .authentication(SymmetricKey(size: .bits256))) }
   }
 
+  @Test func aPrivateKeyWithOnlyDVerifiesWhatItSigned() throws {
+    let key = try COSEKey(parameters: [1: 2, -1: 1, -4: .bytes(P256.Signing.PrivateKey().rawRepresentation)])
+    let cwt = try CWT.signed(.claims(claims), using: key.signer())
+    #expect(try cwt.verifiedContent(using: .signature(key.verifier())) == .claims(claims))
+  }
+
   @Test func verifierMustFitTheMessage() throws {
     let key = P256.Signing.PrivateKey()
     let cwt = try CWT.signed(.claims(claims), using: key)
