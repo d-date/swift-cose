@@ -359,35 +359,41 @@ public struct COSEKey: Hashable, Sendable {
 
   // MARK: Conversion to swift-crypto keys
 
-  /// The P-256 public key from `x` and `y`, either coordinate or sign bit. `alg` and `key_ops` are
-  /// not checked; ``verifier()`` checks them.
+  /// The P-256 public key from `x` and `y`, either coordinate or sign bit, or from `d` when a
+  /// private key lacks either. `alg` and `key_ops` are not checked; ``verifier()`` checks them.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` unless the key is EC2 on P-256 with a 32-byte `x` and a
-  /// 32-byte or boolean `y` that make a point on the curve.
+  /// 32-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
+  /// ``p256PrivateKey()`` does.
   public func p256PublicKey() throws(COSEError) -> P256.Signing.PublicKey {
-    try ec2PublicKey(.p256, size: 32) { point, compressed in
+    if derivesPublicKey { return try p256PrivateKey().publicKey }
+    return try ec2PublicKey(.p256, size: 32) { point, compressed in
       compressed ? try P256.Signing.PublicKey(compressedRepresentation: point) : try P256.Signing.PublicKey(x963Representation: point)
     }
   }
 
-  /// The P-384 public key from `x` and `y`, either coordinate or sign bit. `alg` and `key_ops` are
-  /// not checked; ``verifier()`` checks them.
+  /// The P-384 public key from `x` and `y`, either coordinate or sign bit, or from `d` when a
+  /// private key lacks either. `alg` and `key_ops` are not checked; ``verifier()`` checks them.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` unless the key is EC2 on P-384 with a 48-byte `x` and a
-  /// 48-byte or boolean `y` that make a point on the curve.
+  /// 48-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
+  /// ``p384PrivateKey()`` does.
   public func p384PublicKey() throws(COSEError) -> P384.Signing.PublicKey {
-    try ec2PublicKey(.p384, size: 48) { point, compressed in
+    if derivesPublicKey { return try p384PrivateKey().publicKey }
+    return try ec2PublicKey(.p384, size: 48) { point, compressed in
       compressed ? try P384.Signing.PublicKey(compressedRepresentation: point) : try P384.Signing.PublicKey(x963Representation: point)
     }
   }
 
-  /// The P-521 public key from `x` and `y`, either coordinate or sign bit. `alg` and `key_ops` are
-  /// not checked; ``verifier()`` checks them.
+  /// The P-521 public key from `x` and `y`, either coordinate or sign bit, or from `d` when a
+  /// private key lacks either. `alg` and `key_ops` are not checked; ``verifier()`` checks them.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` unless the key is EC2 on P-521 with a 66-byte `x` and a
-  /// 66-byte or boolean `y` that make a point on the curve.
+  /// 66-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
+  /// ``p521PrivateKey()`` does.
   public func p521PublicKey() throws(COSEError) -> P521.Signing.PublicKey {
-    try ec2PublicKey(.p521, size: 66) { point, compressed in
+    if derivesPublicKey { return try p521PrivateKey().publicKey }
+    return try ec2PublicKey(.p521, size: 66) { point, compressed in
       compressed ? try P521.Signing.PublicKey(compressedRepresentation: point) : try P521.Signing.PublicKey(x963Representation: point)
     }
   }
@@ -425,10 +431,13 @@ public struct COSEKey: Hashable, Sendable {
     return key
   }
 
-  /// The Ed25519 public key from `x`. `alg` and `key_ops` are not checked; ``verifier()`` checks them.
+  /// The Ed25519 public key from `x`, or from `d` when a private key lacks `x`. `alg` and
+  /// `key_ops` are not checked; ``verifier()`` checks them.
   ///
-  /// Throws ``COSEError/invalidKey(_:)`` unless the key is OKP on Ed25519 with a 32-byte `x`.
+  /// Throws ``COSEError/invalidKey(_:)`` unless the key is OKP on Ed25519 with a 32-byte `x`; for a
+  /// key with `d` that lacks `x`, as ``ed25519PrivateKey()`` does.
   public func ed25519PublicKey() throws(COSEError) -> Curve25519.Signing.PublicKey {
+    if derivesPublicKey { return try ed25519PrivateKey().publicKey }
     let x = try okpValue(Self.xLabel)
     return try Self.key { try Curve25519.Signing.PublicKey(rawRepresentation: x) }
   }
@@ -461,8 +470,9 @@ public struct COSEKey: Hashable, Sendable {
   /// with `key_ops` needs `verify` in it.
   ///
   /// EC2 keys on P-256, P-384 and P-521, OKP keys on Ed25519 and AKP keys for ML-DSA-65 and
-  /// ML-DSA-87 have one. The public key is read from `x` and `y` (or `pub`), so a private key
-  /// that carries only `d` has none.
+  /// ML-DSA-87 have one. The public key is read from `x` and `y` (or `pub`). An EC2 or OKP private
+  /// key that lacks `x` (or, for EC2, `y`) has its public key derived from `d`, as
+  /// ``p256PublicKey()`` and the other conversions do.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `verify`, for any other key
   /// type or curve, for an AKP key without `alg`, or as the matching conversion such as
@@ -563,6 +573,12 @@ public struct COSEKey: Hashable, Sendable {
     } catch {
       throw .invalidKey("\(error)")
     }
+  }
+
+  /// Whether the key has `d` but lacks `x`, or for EC2 `y`, so that its public key comes from `d`:
+  /// `x` and `y` are only RECOMMENDED in a private key (RFC 9053 §7.1.1 and §7.2).
+  private var derivesPublicKey: Bool {
+    self[Self.dLabel] != nil && (self[Self.xLabel] == nil || (keyType == .ec2 && self[Self.yLabel] == nil))
   }
 
   /// Compares the `x` and `y` that are present with the public key derived from `d`.

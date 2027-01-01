@@ -625,6 +625,139 @@ private struct OutsideKey: COSESigner, COSEVerifier {
   }
 }
 
+/// A private EC2 or OKP key needs only `crv` and `d` (RFC 9053 §7.1.1 and §7.2), so the public
+/// key comes from `d` when `x` or `y` is absent.
+@Suite struct PublicKeyFromDTests {
+  private let payload = Data([1, 2, 3])
+
+  /// A private key with `kty`, `crv`, `d`, the coordinates named and `extra`.
+  struct Row: Sendable, CustomTestStringConvertible {
+    let testDescription: String
+    let curve: COSECurve
+    var x = false
+    var y = false
+    var extra: CBORMap = [:]
+    let signs: COSEAlgorithm
+    var verifierError: COSEError?
+  }
+
+  /// Each key signs with `signs` and has the public key of `d`, and its verifier checks what it
+  /// signed unless `verifierError` is set.
+  static let rows: [Row] = [
+    Row(testDescription: "EC2 P-256: crv, d", curve: .p256, signs: .es256),
+    Row(testDescription: "EC2 P-384: crv, d", curve: .p384, signs: .es384),
+    Row(testDescription: "EC2 P-521: crv, d", curve: .p521, signs: .es512),
+    Row(testDescription: "OKP Ed25519: crv, d", curve: .ed25519, signs: .eddsa),
+    Row(testDescription: "EC2 P-256: crv, x, d", curve: .p256, x: true, signs: .es256),
+    Row(testDescription: "EC2 P-256: crv, y, d", curve: .p256, y: true, signs: .es256),
+    Row(testDescription: "EC2 P-256: crv, d, alg ES256", curve: .p256, extra: [3: -7], signs: .es256),
+    Row(
+      testDescription: "EC2 P-256: crv, d, key_ops [sign]",
+      curve: .p256,
+      extra: [4: [1]],
+      signs: .es256,
+      verifierError: .invalidKey("key_ops does not allow 2")
+    ),
+  ]
+
+  /// A fresh `d` on `curve` and the raw public key that matches it.
+  private static func keyPair(on curve: COSECurve) -> (d: Data, publicKey: Data) {
+    switch curve {
+    case .p256:
+      let key = P256.Signing.PrivateKey()
+      return (key.rawRepresentation, key.publicKey.rawRepresentation)
+    case .p384:
+      let key = P384.Signing.PrivateKey()
+      return (key.rawRepresentation, key.publicKey.rawRepresentation)
+    case .p521:
+      let key = P521.Signing.PrivateKey()
+      return (key.rawRepresentation, key.publicKey.rawRepresentation)
+    default:
+      let key = Curve25519.Signing.PrivateKey()
+      return (key.rawRepresentation, key.publicKey.rawRepresentation)
+    }
+  }
+
+  /// The raw public key from the accessor for the key's curve.
+  private static func publicKey(of key: COSEKey) throws -> Data {
+    switch key.curve {
+    case .p256?: try key.p256PublicKey().rawRepresentation
+    case .p384?: try key.p384PublicKey().rawRepresentation
+    case .p521?: try key.p521PublicKey().rawRepresentation
+    default: try key.ed25519PublicKey().rawRepresentation
+    }
+  }
+
+  /// Expects `body` to throw `invalidKey`, whatever its message.
+  private func expectInvalidKey(_ body: () throws -> Any, sourceLocation: SourceLocation = #_sourceLocation) {
+    guard let error = #expect(throws: COSEError.self, sourceLocation: sourceLocation, performing: { _ = try body() }) else { return }
+    guard case .invalidKey = error else {
+      Issue.record("\(error) is not invalidKey", sourceLocation: sourceLocation)
+      return
+    }
+  }
+
+  @Test(arguments: rows)
+  func theVerifierComesFromD(_ row: Row) throws {
+    let (d, publicKey) = Self.keyPair(on: row.curve)
+    let size = publicKey.count / 2
+    var map = CBORMap()
+    try map.add(1, row.curve == .ed25519 ? 1 : 2)
+    try map.add(-1, row.curve.cborValue)
+    if row.x { try map.add(-2, .bytes(Data(publicKey.prefix(size)))) }
+    if row.y { try map.add(-3, .bytes(Data(publicKey.suffix(size)))) }
+    try map.add(-4, .bytes(d))
+    for entry in row.extra { try map.add(entry.key, entry.value) }
+    let built = try COSEKey(parameters: map)
+    let keys = [built, try COSEKey(decoding: built.encoded), try COSEKeySet(decoding: COSEKeySet(keys: [built]).encoded).keys[0]]
+    for key in keys {
+      let signer = try key.signer()
+      #expect(signer.algorithm == row.signs)
+      let message = try COSESign1.sign(payload: payload, using: signer)
+      if let error = row.verifierError {
+        #expect(throws: error) { try key.verifier() }
+      } else {
+        try message.verify(using: key.verifier())
+      }
+      #expect(try Self.publicKey(of: key) == publicKey)
+    }
+  }
+
+  @Test func aScalarThatIsNotValidIsStillRefused() throws {
+    for (curve, size) in [(COSECurve.p256, 32), (.p384, 48), (.p521, 66)] {
+      for byte: UInt8 in [0x00, 0xFF] {
+        let key = try COSEKey(parameters: [1: 2, -1: curve.cborValue, -4: .bytes(Data(repeating: byte, count: size))])
+        expectInvalidKey { try Self.publicKey(of: key) }
+        expectInvalidKey { try key.verifier() }
+      }
+    }
+  }
+
+  @Test func aCoordinateThatDoesNotMatchDIsRefused() throws {
+    let key = P256.Signing.PrivateKey()
+    var x = Data(key.publicKey.rawRepresentation.prefix(32))
+    x[0] ^= 1
+    var y = Data(key.publicKey.rawRepresentation.suffix(32))
+    y[31] ^= 1
+    let wrongX = try COSEKey(parameters: [1: 2, -1: 1, -2: .bytes(x), -4: .bytes(key.rawRepresentation)])
+    let wrongY = try COSEKey(parameters: [1: 2, -1: 1, -3: .bytes(y), -4: .bytes(key.rawRepresentation)])
+    for key in [wrongX, wrongY] {
+      expectInvalidKey { try key.p256PublicKey() }
+      expectInvalidKey { try key.verifier() }
+    }
+  }
+
+  @Test func aKeyAlgorithmStillLimitsTheVerifier() throws {
+    let key = P256.Signing.PrivateKey()
+    let message = try COSESign1.sign(payload: payload, using: key)
+    let onlyD = try COSEKey(parameters: [1: 2, -1: 1, 3: -35, -4: .bytes(key.rawRepresentation)])
+    for key in [onlyD, try COSEKey(key, algorithm: .es384)] {
+      let verifier = try key.verifier()
+      #expect(throws: COSEError.unsupportedAlgorithm(.es256)) { try message.verify(using: verifier) }
+    }
+  }
+}
+
 @Suite struct AllowedAlgorithmsTests {
   private let payload = Data([1, 2, 3])
   private let mac = SymmetricKey(data: Data(repeating: 7, count: 32))
