@@ -589,6 +589,16 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     #expect(throws: COSEError.invalidFormat("COSE_Signature has no signature to countersign")) {
       try COSESignature(headers: headers, signature: Data()).countersigned(using: NeverCalled())
     }
+    let signed = COSESignature(headers: headers, signature: Data(count: 64))
+    let halfSigned = try COSESign(headers: COSEHeaders(), payload: payload, signatures: [signed, COSESignature(headers: headers, signature: Data())])
+    #expect(throws: COSEError.invalidFormat("COSE_Sign has a COSE_Signature with no signature to countersign")) {
+      try halfSigned.countersigned(using: NeverCalled())
+    }
+    let bodyCountersigned = try COSESign(headers: COSEHeaders(), payload: payload, signatures: [signed]).countersigned(using: key)
+    try bodyCountersigned.verifyCountersignature(at: 0, using: key.publicKey)
+    #expect(throws: COSEError.invalidFormat("COSE_Sign has a COSE_Signature with no signature to countersign")) {
+      try COSESign(headers: bodyCountersigned.headers, payload: payload, signatures: halfSigned.signatures).verifyCountersignature(at: 0, using: key.publicKey)
+    }
     #expect(throws: COSEError.invalidFormat("COSE_Mac0 has no tag to countersign")) {
       try COSEMac0(headers: headers, payload: payload, authenticationTag: Data()).countersigned(using: NeverCalled())
     }

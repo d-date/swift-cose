@@ -478,9 +478,12 @@ extension COSESign1: COSECountersignable {
 }
 
 extension COSESign: COSECountersignable {
-  /// The payload, and no `other_fields`: the signatures are not covered.
+  /// The payload, and no `other_fields`: the signatures are not covered. A signature must still
+  /// be there in each ``COSESignature``, since RFC 9338 §3.3 countersigns a finished message.
   public func countersignedContent(detachedPayload: Data?) throws(COSEError) -> (payload: Data, otherFields: [Data]) {
-    (try COSEParsing.coveredPayload(payload, detached: detachedPayload), [])
+    let covered = try COSEParsing.coveredPayload(payload, detached: detachedPayload)
+    guard !signatures.contains(where: \.signature.isEmpty) else { throw .invalidFormat("COSE_Sign has a COSE_Signature with no signature to countersign") }
+    return (covered, [])
   }
 
   /// This message with `unprotected` as its body's unprotected header.
