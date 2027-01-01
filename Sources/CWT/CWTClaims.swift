@@ -118,8 +118,9 @@ public struct CWTClaims: Hashable, Sendable {
 
   /// The audience as a list, whether it was written as one string or an array.
   /// Setting one audience writes a string, several write an array, and an empty list
-  /// removes the claim as `nil` does, which leaves the token valid for any audience: check a
-  /// computed list for emptiness before assigning it. An empty `aud` array is refused when read.
+  /// removes the claim as `nil` does. RFC 7519 §4.1.3 lets any recipient accept a token without
+  /// `aud`, though ``validateAudience(_:)`` refuses one, so check a computed list for emptiness
+  /// before assigning it. An empty `aud` array is refused when read.
   public var audience: [String]? {
     get {
       switch map[3] {
