@@ -767,19 +767,27 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     }
   }
 
-  /// A key with both coordinates still verifies with them, even when its `d` is another key's.
+  /// A key with both coordinates, `y` as bytes or as a sign bit, still verifies with them on every
+  /// curve, even when its `d` is another key's.
   @Test func aKeyWithItsCoordinatesKeepsThem() throws {
-    let p256 = P256.Signing.PrivateKey()
-    let ed25519 = Curve25519.Signing.PrivateKey()
-    let ec2 = try COSEKey.ec2(
-      curve: .p256,
-      x: Data(p256.publicKey.rawRepresentation.prefix(32)),
-      y: .coordinate(Data(p256.publicKey.rawRepresentation.suffix(32))),
-      d: P256.Signing.PrivateKey().rawRepresentation
-    )
-    let okp = try COSEKey.okp(curve: .ed25519, x: ed25519.publicKey.rawRepresentation, d: Curve25519.Signing.PrivateKey().rawRepresentation)
-    try COSESign1.sign(payload: payload, using: p256).verify(using: ec2.verifier())
-    try COSESign1.sign(payload: payload, using: ed25519).verify(using: okp.verifier())
+    for curve in [COSECurve.p256, .p384, .p521, .ed25519] {
+      let kty: CBORValue = curve == .ed25519 ? 1 : 2
+      let (d, publicKey) = Self.keyPair(on: curve)
+      let otherD = Self.keyPair(on: curve).d
+      let signer = try COSEKey(parameters: [1: kty, -1: curve.cborValue, -4: .bytes(d)]).signer()
+      let message = try COSESign1.sign(payload: payload, using: signer)
+      let size = curve == .ed25519 ? publicKey.count : publicKey.count / 2
+      let ys: [CBORValue?] =
+        curve == .ed25519 ? [nil] : [.bytes(Data(publicKey.suffix(size))), .bool((publicKey.last ?? 0) & 1 == 1)]
+      for y in ys {
+        var map: CBORMap = [1: kty, -1: curve.cborValue, -2: .bytes(Data(publicKey.prefix(size)))]
+        if let y { try map.add(-3, y) }
+        try map.add(-4, .bytes(otherD))
+        let key = try COSEKey(parameters: map)
+        try message.verify(using: key.verifier())
+        #expect(try Self.publicKey(of: key) == publicKey)
+      }
+    }
   }
 
   @Test func keyOperationsAreCheckedBeforeD() throws {
