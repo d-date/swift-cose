@@ -97,7 +97,33 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     }
     #expect(CWTNumericDate(Date(timeIntervalSince1970: 7)) == .integer(7))
     #expect(CWTNumericDate(Date(timeIntervalSince1970: 7.5)) == .fractional(7.5))
+    var claims = CWTClaims()
+    for label: COSELabel in [4, 5, 6] {
+      #expect(throws: CWTError.self) { try claims.set(.double(.infinity), for: label) }
+    }
   }
+
+  // Exit tests are not available on iOS, tvOS, watchOS, visionOS and WASI.
+  #if os(macOS) || os(Linux) || os(Windows)
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func typedDateSettersStopTheProgramOnANonFiniteDate(seconds: Double) async {
+      await #expect(processExitsWith: .failure) { [seconds] in
+        var claims = CWTClaims()
+        claims.expirationTime = .fractional(seconds)
+        _ = claims.encoded
+      }
+      await #expect(processExitsWith: .failure) { [seconds] in
+        var claims = CWTClaims()
+        claims.notBefore = .fractional(seconds)
+        _ = claims.encoded
+      }
+      await #expect(processExitsWith: .failure) { [seconds] in
+        var claims = CWTClaims()
+        claims.issuedAt = .fractional(seconds)
+        _ = claims.encoded
+      }
+    }
+  #endif
 
   @Test func registeredClaimsHaveTheirTypes() {
     for (key, bad): (CBORValue, CBORValue) in [(1, 1), (2, .bytes(Data())), (3, 1), (7, "x"), (7, 1)] {
@@ -178,12 +204,7 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     #expect(throws: Never.self) { try claims.validateTime(at: at(700), leeway: 0) }
   }
 
-  @Test func aNonFiniteIssuedAtFailsTheTimeCheck() throws {
-    for date in [Double.nan, .infinity, -.infinity] {
-      var claims = CWTClaims()
-      claims.issuedAt = .fractional(date)
-      #expect(throws: CWTError.self) { try claims.validateTime(at: at(700)) }
-    }
+  @Test func issuedAtIsNotComparedWithNow() throws {
     var future = CWTClaims()
     future.issuedAt = .integer(2000)
     try future.validateTime(at: at(700))
@@ -208,11 +229,6 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
     try claims.validateTime(at: at(500.5))
     try claims.validateTime(at: at(1000.4))
     #expect(throws: CWTError.expired) { try claims.validateTime(at: at(1000.5)) }
-  }
-
-  @Test func nonFiniteDatesFailClosed() {
-    #expect(throws: CWTError.expired) { try claims(exp: .fractional(.nan)).validateTime(at: at(0)) }
-    #expect(throws: CWTError.notYetValid) { try claims(nbf: .fractional(.nan)).validateTime(at: at(0)) }
   }
 }
 
