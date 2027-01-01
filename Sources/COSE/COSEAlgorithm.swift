@@ -81,9 +81,71 @@ public struct COSEAlgorithm: COSEIdentifier {
   /// The key the sender and recipient already share is the content key (RFC 9053 §6.1.1). ``COSEEncrypt`` writes and reads it.
   public static let direct: COSEAlgorithm = -6
 
-  /// The registry name, such as `ES256`, `HMAC 256/64` or `A128GCM`, for a signature, HMAC or
-  /// content encryption algorithm this package declares, and for `direct`; otherwise the integer,
-  /// or the text in double quotes.
+  /// A128KW (-3): a recipient algorithm.
+  ///
+  /// AES Key Wrap with a 16-byte key encrypts the content key (RFC 9053 §6.2.1).
+  public static let a128KW: COSEAlgorithm = -3
+  /// A192KW (-4): a recipient algorithm.
+  ///
+  /// AES Key Wrap with a 24-byte key encrypts the content key (RFC 9053 §6.2.1).
+  public static let a192KW: COSEAlgorithm = -4
+  /// A256KW (-5): a recipient algorithm.
+  ///
+  /// AES Key Wrap with a 32-byte key encrypts the content key (RFC 9053 §6.2.1).
+  public static let a256KW: COSEAlgorithm = -5
+
+  /// direct+HKDF-SHA-256 (-10): a recipient algorithm.
+  ///
+  /// HKDF with SHA-256 derives the content key from a secret the sender and recipient already share (RFC 9053 §6.1.2).
+  public static let directHKDFSHA256: COSEAlgorithm = -10
+  /// direct+HKDF-SHA-512 (-11): a recipient algorithm.
+  ///
+  /// HKDF with SHA-512 derives the content key from a secret the sender and recipient already share (RFC 9053 §6.1.2).
+  public static let directHKDFSHA512: COSEAlgorithm = -11
+
+  /// ECDH-ES + HKDF-256 (-25): a recipient algorithm.
+  ///
+  /// HKDF with SHA-256 derives the content key from ECDH with an ephemeral sender key (RFC 9053 §6.3.1).
+  public static let ecdhESHKDF256: COSEAlgorithm = -25
+  /// ECDH-ES + HKDF-512 (-26): a recipient algorithm.
+  ///
+  /// HKDF with SHA-512 derives the content key from ECDH with an ephemeral sender key (RFC 9053 §6.3.1).
+  public static let ecdhESHKDF512: COSEAlgorithm = -26
+  /// ECDH-SS + HKDF-256 (-27): a recipient algorithm.
+  ///
+  /// HKDF with SHA-256 derives the content key from ECDH with a static sender key (RFC 9053 §6.3.1).
+  public static let ecdhSSHKDF256: COSEAlgorithm = -27
+  /// ECDH-SS + HKDF-512 (-28): a recipient algorithm.
+  ///
+  /// HKDF with SHA-512 derives the content key from ECDH with a static sender key (RFC 9053 §6.3.1).
+  public static let ecdhSSHKDF512: COSEAlgorithm = -28
+
+  /// ECDH-ES + A128KW (-29): a recipient algorithm.
+  ///
+  /// ECDH with an ephemeral sender key and HKDF with SHA-256 derive a 16-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhESA128KW: COSEAlgorithm = -29
+  /// ECDH-ES + A192KW (-30): a recipient algorithm.
+  ///
+  /// ECDH with an ephemeral sender key and HKDF with SHA-256 derive a 24-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhESA192KW: COSEAlgorithm = -30
+  /// ECDH-ES + A256KW (-31): a recipient algorithm.
+  ///
+  /// ECDH with an ephemeral sender key and HKDF with SHA-256 derive a 32-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhESA256KW: COSEAlgorithm = -31
+  /// ECDH-SS + A128KW (-32): a recipient algorithm.
+  ///
+  /// ECDH with a static sender key and HKDF with SHA-256 derive a 16-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhSSA128KW: COSEAlgorithm = -32
+  /// ECDH-SS + A192KW (-33): a recipient algorithm.
+  ///
+  /// ECDH with a static sender key and HKDF with SHA-256 derive a 24-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhSSA192KW: COSEAlgorithm = -33
+  /// ECDH-SS + A256KW (-34): a recipient algorithm.
+  ///
+  /// ECDH with a static sender key and HKDF with SHA-256 derive a 32-byte AES Key Wrap key for the content key (RFC 9053 §6.4.1).
+  public static let ecdhSSA256KW: COSEAlgorithm = -34
+
+  /// The registry name, such as `ES256`, `HMAC 256/64`, `A128GCM` or `A128KW`, for a signature, HMAC, content encryption or recipient algorithm this package declares; otherwise the integer, or the text in double quotes.
   public var description: String {
     switch int64Value {
     case -7: "ES256"
@@ -106,6 +168,21 @@ public struct COSEAlgorithm: COSEIdentifier {
     case 3: "A256GCM"
     case 24: "ChaCha20/Poly1305"
     case -6: "direct"
+    case -3: "A128KW"
+    case -4: "A192KW"
+    case -5: "A256KW"
+    case -10: "direct+HKDF-SHA-256"
+    case -11: "direct+HKDF-SHA-512"
+    case -25: "ECDH-ES + HKDF-256"
+    case -26: "ECDH-ES + HKDF-512"
+    case -27: "ECDH-SS + HKDF-256"
+    case -28: "ECDH-SS + HKDF-512"
+    case -29: "ECDH-ES + A128KW"
+    case -30: "ECDH-ES + A192KW"
+    case -31: "ECDH-ES + A256KW"
+    case -32: "ECDH-SS + A128KW"
+    case -33: "ECDH-SS + A192KW"
+    case -34: "ECDH-SS + A256KW"
     default: cborValue.textValue.map { "\"\($0)\"" } ?? int64Value.map { String($0) } ?? "\(cborValue)"
     }
   }
