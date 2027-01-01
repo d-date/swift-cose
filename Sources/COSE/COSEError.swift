@@ -31,19 +31,19 @@ public enum COSEError: Error, Hashable, Sendable {
   /// recipient with no `alg`, and a recipient its algorithm does not allow: a direct (-6)
   /// recipient beside one that is not direct, a direct+HKDF or direct ECDH recipient that is not
   /// the only one, a direct or key wrap recipient with a protected header (`h'A0'` included), a
-  /// ciphertext that is not empty (nil included) for direct, direct+HKDF and direct ECDH or not 8
+  /// ciphertext other than `h''` (nil included) for direct, direct+HKDF and direct ECDH or not 8
   /// bytes longer than the content or MAC key for key wrap, recipients of its own where the
   /// algorithm has none, a key distribution header (-1, -20 to -26) of the wrong type, a
   /// `kdfContext` that disagrees with those headers, neither a salt nor a PartyU nonce for
   /// direct+HKDF and ECDH-SS + HKDF (an empty byte string counts as none), and no ephemeral key
-  /// for ECDH-ES. RFC 9052 §8.5.1 sets the empty ciphertext and the absent recipients for direct
-  /// and direct+HKDF; §8.5.4 leaves them open for direct ECDH, and this package asks the same of
-  /// it, as the cose-wg examples write it. `encrypt` and
-  /// `authenticate` with a ``COSEKeyDistribution`` list throw it for an empty list, a direct,
-  /// direct+HKDF or direct ECDH recipient that is not the only one, an ephemeral key (-1) the
-  /// caller wrote, a key distribution header (-20 to -26) of the wrong type or that disagrees with
-  /// the recipient's `kdfContext`, an empty `salt`, and an `alg` or `kid` header that clashes with
-  /// the one the library writes.
+  /// for ECDH-ES. RFC 9052 §8.5.1 sets the `h''` ciphertext and the absent recipients for direct
+  /// and direct+HKDF; §8.5.4 leaves both open for direct ECDH, and this package asks the same of
+  /// it, as the cose-wg examples write it. `encrypt` and `authenticate` with a
+  /// ``COSEKeyDistribution`` list throw it for an empty list, a direct, direct+HKDF or direct ECDH
+  /// recipient that is not the only one, an ephemeral key (-1) the caller wrote, a key
+  /// distribution header (-20 to -26) of the wrong type or that disagrees with the recipient's
+  /// `kdfContext`, an empty `salt`, and an `alg` or `kid` header that clashes with the one the
+  /// library writes.
   case invalidFormat(String)
   /// The verifier or key cannot use the algorithm, or `allowedAlgorithms` leaves it out.
   /// With `allowedAlgorithms` `nil`, MAC verification leaves out HMAC 256/64 unless the
