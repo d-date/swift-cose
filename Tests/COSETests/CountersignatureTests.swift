@@ -315,6 +315,10 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     try two.verifyCountersignature(at: 1, using: Keys.ed25519.verifier(), externalAAD: hex("0011"))
     #expect(throws: COSEError.verificationFailed) { try two.verifyCountersignature(at: 1, using: Keys.ed25519.verifier()) }
     #expect(throws: COSEError.verificationFailed) { try two.verifyCountersignature(at: 0, using: Keys.ed25519.verifier(), externalAAD: hex("0011")) }
+    let read = try two.countersignatures()
+    try two.verifyCountersignature(read[0], using: Keys.ed25519.verifier())
+    try two.verifyCountersignature(read[1], using: Keys.ed25519.verifier(), externalAAD: hex("0011"))
+    #expect(throws: COSEError.verificationFailed) { try two.verifyCountersignature(read[1], using: Keys.ed25519.verifier()) }
 
     let mac0 = try COSEMac0(decoding: AppendixA.a61)
     let made = try mac0.countersigned(
@@ -396,6 +400,10 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     }
     #expect(throws: COSEError.invalidFormat("COSE_Countersignature is an array of 3 elements")) {
       try COSECountersignature(decoding: hex("D3824040"))
+    }
+    try message.verifyCountersignature(COSECountersignature(decoding: standalone), using: key.publicKey)
+    #expect(throws: COSEError.verificationFailed) {
+      try message.verifyCountersignature(COSECountersignature(decoding: standalone), using: key.publicKey, externalAAD: Data([0]))
     }
     let attached = try message.addingCountersignature(try COSECountersignature(decoding: standalone))
     try attached.verifyCountersignature(at: 0, using: key.publicKey)
@@ -608,10 +616,14 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     let message = try relabel(COSESign(decoding: AppendixA.a11), 11, 7)
     #expect(try message.countersignatures().isEmpty && message.v1Countersignatures().count == 1)
     try message.verifyV1Countersignature(at: 0, using: Keys.p256.verifier())
+    try message.verifyV1Countersignature(message.v1Countersignatures()[0], using: Keys.p256.verifier())
     #expect(try toBeSigned(message, v1: true) == hex(AppendixA.a11ToBeSigned))
   }
 
   @Test func aV1CountersignatureDoesNotCoverTheSignatureOrTag() throws {
+    let a21 = try COSESign1(decoding: AppendixA.a21)
+    try a21.verifyCountersignature(a21.countersignatures()[0], using: Keys.p521.verifier())
+    #expect(throws: COSEError.verificationFailed) { try a21.verifyV1Countersignature(a21.countersignatures()[0], using: Keys.p521.verifier()) }
     #expect(throws: COSEError.verificationFailed) {
       try relabel(COSESign1(decoding: AppendixA.a21), 11, 7).verifyV1Countersignature(at: 0, using: Keys.p521.verifier())
     }
@@ -682,9 +694,10 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
 
   private func verifyAll(_ target: some COSECountersignable, signers: [JSON], intermediates: [JSON], name: String) throws {
     #expect(try target.countersignatures().isEmpty, "\(name)")
-    #expect(try target.v1Countersignatures().count == signers.count, "\(name)")
+    let countersignatures = try target.v1Countersignatures()
+    #expect(countersignatures.count == signers.count, "\(name)")
     for (index, signer) in signers.enumerated() {
-      try target.verifyV1Countersignature(at: index, using: coseKey(fromJWK: signer["key"] as! JSON).verifier())
+      try target.verifyV1Countersignature(countersignatures[index], using: coseKey(fromJWK: signer["key"] as! JSON).verifier())
       #expect(try toBeSigned(target, at: index, v1: true) == hex(intermediates[index]["ToBeSign_hex"] as! String), "\(name)")
     }
   }

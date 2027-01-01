@@ -18,15 +18,17 @@ private func checkCountersignatures<Target: COSECountersignable & Hashable>(_ ta
   for payload in detached {
     _ = try? target.verifyAbbreviatedCountersignature(using: Keys.verifier, algorithm: .es256, detachedPayload: payload)
   }
-  for index in (try? target.v1Countersignatures())?.indices ?? 0..<0 {
+  for countersignature in (try? target.v1Countersignatures()) ?? [] {
     for payload in detached {
-      _ = try? target.verifyV1Countersignature(at: index, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
+      _ = try? target.verifyV1Countersignature(countersignature, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
     }
   }
+  _ = try? target.verifyV1Countersignature(at: 0, using: Keys.verifier, requireProtectedAlgorithm: false)
+  _ = try? target.verifyCountersignature(at: 0, using: Keys.verifier, requireProtectedAlgorithm: false)
   guard let countersignatures = try? target.countersignatures() else { return }
-  for (index, countersignature) in countersignatures.enumerated() {
+  for countersignature in countersignatures {
     for payload in detached {
-      _ = try? target.verifyCountersignature(at: index, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
+      _ = try? target.verifyCountersignature(countersignature, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
     }
     checkCountersignatures(countersignature)
   }

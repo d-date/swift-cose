@@ -27,7 +27,7 @@ ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-D
 
 ``COSEEncrypt0`` and ``COSEEncrypt`` read and write the structure only. This package does no content encryption yet.
 
-Every message, signer, recipient and countersignature is a ``COSECountersignable``. `countersigned(using:)` adds an RFC 9338 countersignature under label 11, and `verifyCountersignature(at:using:)` checks one with the rules `verify` uses. ``COSECountersignature`` reads and writes one on its own, with tag 19.
+Every message, signer, recipient and countersignature is a ``COSECountersignable``. `countersigned(using:)` adds an RFC 9338 countersignature under label 11, and `verifyCountersignature(at:using:)` checks one with the rules `verify` uses. To check them all, pass each that `countersignatures()` returns to `verifyCountersignature(_:using:)`. ``COSECountersignature`` reads and writes one on its own, with tag 19.
 
 ### Extending
 

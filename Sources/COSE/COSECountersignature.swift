@@ -183,7 +183,7 @@ extension COSECountersignable {
   /// ``countersigned(protected:unprotected:externalAAD:detachedPayload:requireProtectedAlgorithm:using:)``
   /// adds one. Nothing is checked: use it for a countersignature made elsewhere, such as one read
   /// with tag 19, and verify it with
-  /// ``verifyCountersignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:options:)``.
+  /// ``verifyCountersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
   ///
   /// Throws ``COSEError/invalidFormat(_:)`` for a label 11 that ``countersignatures(options:)``
   /// refuses.
@@ -232,16 +232,15 @@ extension COSECountersignable {
     return try replacingUnprotected(unprotected)
   }
 
-  /// Checks the V2 countersignature at `index`, throwing ``COSEError/verificationFailed`` when it
-  /// does not match. This checks neither the structure's own signature or tag nor the other
-  /// countersignatures. `index` is only a position, which the countersignature does not cover, so
-  /// tell the countersigner by its `kid` and key.
+  /// Checks the V2 countersignature at `index`, as
+  /// ``verifyCountersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+  /// checks it. `index` is only a position, which the countersignature does not cover, so tell the
+  /// countersigner by its `kid` and key. `options` are those of ``countersignatures(options:)``.
   ///
-  /// The parameters are those of
-  /// ``COSESign/verifySignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``,
-  /// and `options` those of ``countersignatures(options:)``. `alg` is read from the
-  /// countersignature's headers, and `crit` is checked in this structure's headers and the
-  /// countersignature's.
+  /// Each call reads every countersignature under label 11, so calling it for each index takes
+  /// time quadratic in their number. To check them all, read them once with
+  /// ``countersignatures(options:)`` and pass each to
+  /// ``verifyCountersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
   ///
   /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for a label 11 that
   /// ``countersignatures(options:)`` refuses, an index with no countersignature, or content that
@@ -261,15 +260,51 @@ extension COSECountersignable {
     options: CBORDecodingOptions = CBORDecodingOptions()
   ) throws(COSEError) {
     try verifyCountersignature(
-      under: .countersignatureV2,
-      at: index,
+      countersignature(under: .countersignatureV2, at: index, options: options),
       using: verifier,
       externalAAD: externalAAD,
       detachedPayload: detachedPayload,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
       allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels,
-      options: options
+      understoodCriticalLabels: understoodCriticalLabels
+    )
+  }
+
+  /// Checks `countersignature` as a V2 countersignature on this structure, throwing
+  /// ``COSEError/verificationFailed`` when it does not match. Pass one that
+  /// ``countersignatures(options:)`` read, or one read on its own with tag 19, which need not be
+  /// added first. This checks neither the structure's own signature or tag nor the
+  /// countersignatures it carries.
+  ///
+  /// The parameters are those of
+  /// ``COSESign/verifySignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
+  /// `alg` is read from the countersignature's headers, and `crit` is checked in this structure's
+  /// headers and the countersignature's.
+  ///
+  /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for content that
+  /// ``countersignedContent(detachedPayload:)`` refuses;
+  /// ``COSEError/criticalHeaderNotUnderstood(_:)`` for this structure's `crit`, then the
+  /// countersignature's; ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; and
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` that `allowedAlgorithms` or the verifier
+  /// refuses.
+  public func verifyCountersignature(
+    _ countersignature: COSECountersignature,
+    using verifier: some COSEVerifier,
+    externalAAD: Data = Data(),
+    detachedPayload: Data? = nil,
+    requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
+    understoodCriticalLabels: Set<COSELabel> = []
+  ) throws(COSEError) {
+    try verify(
+      countersignature,
+      coveringOtherFields: true,
+      using: verifier,
+      externalAAD: externalAAD,
+      detachedPayload: detachedPayload,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
     )
   }
 
@@ -303,10 +338,12 @@ extension COSECountersignable {
   }
 
   /// Checks the RFC 8152 countersignature at `index` under label 7, as
+  /// ``verifyV1Countersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+  /// checks it, with the errors and the cost of
   /// ``verifyCountersignature(at:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:options:)``
-  /// checks a V2 one, with the same errors in the same order. Its `Countersign_structure` has no
-  /// `other_fields`, so on a ``COSESign1``, ``COSEMac0`` or ``COSEMac`` it does not cover the
-  /// signature or tag (RFC 9338 §1).
+  /// for label 7. To check them all, read them once with ``v1Countersignatures(options:)`` and
+  /// pass each to
+  /// ``verifyV1Countersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
   public func verifyV1Countersignature(
     at index: Int,
     using verifier: some COSEVerifier,
@@ -317,16 +354,40 @@ extension COSECountersignable {
     understoodCriticalLabels: Set<COSELabel> = [],
     options: CBORDecodingOptions = CBORDecodingOptions()
   ) throws(COSEError) {
-    try verifyCountersignature(
-      under: .countersignatureV1,
-      at: index,
+    try verifyV1Countersignature(
+      countersignature(under: .countersignatureV1, at: index, options: options),
       using: verifier,
       externalAAD: externalAAD,
       detachedPayload: detachedPayload,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
       allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels,
-      options: options
+      understoodCriticalLabels: understoodCriticalLabels
+    )
+  }
+
+  /// Checks `countersignature` as an RFC 8152 countersignature on this structure, as
+  /// ``verifyCountersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``
+  /// checks a V2 one, with the same errors in the same order. Its `Countersign_structure` has no
+  /// `other_fields`, so on a ``COSESign1``, ``COSEMac0`` or ``COSEMac`` it does not cover the
+  /// signature or tag (RFC 9338 §1).
+  public func verifyV1Countersignature(
+    _ countersignature: COSECountersignature,
+    using verifier: some COSEVerifier,
+    externalAAD: Data = Data(),
+    detachedPayload: Data? = nil,
+    requireProtectedAlgorithm: Bool = true,
+    allowedAlgorithms: Set<COSEAlgorithm>? = nil,
+    understoodCriticalLabels: Set<COSELabel> = []
+  ) throws(COSEError) {
+    try verify(
+      countersignature,
+      coveringOtherFields: false,
+      using: verifier,
+      externalAAD: externalAAD,
+      detachedPayload: detachedPayload,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
     )
   }
 
@@ -358,21 +419,23 @@ extension COSECountersignable {
     return try replacingUnprotected(unprotected)
   }
 
-  private func verifyCountersignature(
-    under label: COSELabel,
-    at index: Int,
+  private func countersignature(under label: COSELabel, at index: Int, options: CBORDecodingOptions) throws(COSEError) -> COSECountersignature {
+    let list = try countersignatures(under: label, options: options).list
+    guard list.indices.contains(index) else { throw .invalidFormat("No countersignature at index \(index)") }
+    return list[index]
+  }
+
+  private func verify(
+    _ countersignature: COSECountersignature,
+    coveringOtherFields: Bool,
     using verifier: some COSEVerifier,
     externalAAD: Data,
     detachedPayload: Data?,
     requireProtectedAlgorithm: Bool,
     allowedAlgorithms: Set<COSEAlgorithm>?,
-    understoodCriticalLabels: Set<COSELabel>,
-    options: CBORDecodingOptions
+    understoodCriticalLabels: Set<COSELabel>
   ) throws(COSEError) {
-    let list = try countersignatures(under: label, options: options).list
-    guard list.indices.contains(index) else { throw .invalidFormat("No countersignature at index \(index)") }
     let content = try countersignedContent(detachedPayload: detachedPayload)
-    let countersignature = list[index]
     try headers.requireUnderstood(understoodCriticalLabels)
     try countersignature.headers.requireUnderstood(understoodCriticalLabels)
     let algorithm = try COSEParsing.algorithm(of: countersignature.headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
@@ -381,7 +444,7 @@ extension COSECountersignable {
       signProtectedBytes: countersignature.headers.signedProtectedBytes,
       externalAAD: externalAAD,
       payload: content.payload,
-      otherFields: label == .countersignatureV1 ? [] : content.otherFields
+      otherFields: coveringOtherFields ? content.otherFields : []
     )
     guard try verifier.isValidSignature(countersignature.signature, over: message, algorithm: algorithm) else { throw .verificationFailed }
   }
