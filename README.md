@@ -130,7 +130,7 @@ Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, 
 
 swift-cose follows [Semantic Versioning](https://semver.org). It covers the public API of the `COSE` and `CWT` modules. It does not cover the text of error messages and `description` output, `FuzzCOSE`, the tests or the benchmarks.
 
-`COSEError`, `CWTError` and `CWT.Verifier` may gain cases in a minor release, so a `switch` over one of them needs `@unknown default`.
+`COSEError`, `COSENonce`, `CWTError` and `CWT.Verifier` may gain cases in a minor release, so a `switch` over one of them needs `@unknown default`.
 
 A minor release also adds IANA-registered values as statics on `COSEAlgorithm`, `COSELabel`, `COSECurve`, `COSEKeyType` and `COSEKeyOperation`, and members to the COSE and CWT types. A package that extends these types publicly should use names that cannot collide, such as names with a prefix, or keep the extension internal. An internal declaration in an app's own module wins over the library's, so a new release does not break it. Two public declarations of one name collide. If a module `Plugin` declares a public `COSEAlgorithm.a128GCM` and a later swift-cose release declares one too, a plain `.a128GCM` is ambiguous in code that imports both, and Swift 6.4's module selector picks one: `COSEAlgorithm.Plugin::a128GCM`, or `.Plugin::a128GCM` where the type is known. In Swift 6.4.4, write each selector in a statement of its own. Two selectors for one name in one expression, such as `[.Plugin::a128GCM, .COSE::a128GCM]` as `allowedAlgorithms`, both resolve to the same module, with no diagnostic.
 
