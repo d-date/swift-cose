@@ -62,6 +62,20 @@ import Testing
     let key = try coseKey(fromJWK: ["kty": "OKP", "crv": name, "x_hex": "7FFE91F5F932DAE92BE603F55FAC0F4C4C9328906EE550EDCB7F6F7626EBC07E"])
     #expect(key.curve == curve)
   }
+
+  /// The public key of a JWK that has `d`, as `senderKey` and the recipient key of ECDH take it.
+  @Test func aJWKReadsWithoutItsD() throws {
+    let privateKey = P256.Signing.PrivateKey()
+    func base64URL(_ data: Data) -> String {
+      data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    let point = privateKey.publicKey.x963Representation.dropFirst()
+    let jwk: JSON = ["kty": "EC", "crv": "P-256", "x": base64URL(point.prefix(32)), "y": base64URL(point.suffix(32)), "d": base64URL(privateKey.rawRepresentation)]
+    #expect(try coseKey(fromJWK: jwk)[COSEKey.dLabel] == .bytes(privateKey.rawRepresentation))
+    let publicKey = try coseKey(fromJWK: jwk, publicOnly: true)
+    #expect(publicKey[COSEKey.dLabel] == nil)
+    #expect(publicKey[COSEKey.xLabel] == .bytes(Data(point.prefix(32))))
+  }
 }
 
 /// What `SymmetricKey` and the ``COSEKey/recipientKey()`` of a symmetric key hand over.
@@ -167,34 +181,6 @@ import Testing
   }
 }
 
-/// A recipient key that counts its calls and hands over `secret` for every symmetric algorithm.
-private struct SpyKey: COSERecipientKey {
-  final class Calls: @unchecked Sendable {
-    var count = 0
-  }
-
-  let secret: SymmetricKey
-  let calls = Calls()
-
-  func symmetricSecret(for algorithm: COSEAlgorithm, operation: COSEKeyOperation) throws(COSEError) -> SymmetricKey {
-    calls.count += 1
-    return secret
-  }
-
-  func sharedSecret(with publicKey: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey {
-    calls.count += 1
-    throw .unsupportedAlgorithm(algorithm)
-  }
-}
-
-private func recipient(_ unprotected: CBORMap, protected: CBORMap = [:], ciphertext: Data? = Data(), recipients: [COSERecipient]? = nil) throws -> COSERecipient {
-  COSERecipient(headers: try COSEHeaders(protected: protected, unprotected: unprotected), ciphertext: ciphertext, recipients: recipients)
-}
-
-private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext: Data? = Data()) throws -> COSERecipient {
-  COSERecipient(headers: try COSEHeaders(protectedBytes: protectedBytes, unprotected: unprotected), ciphertext: ciphertext)
-}
-
 /// `decrypt(recipientAt:)` and `verify(recipientAt:)`: every check that public data decides, in
 /// their order, before the key is asked.
 @Suite struct RecipientReadingTests {
@@ -220,7 +206,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
     understood: Set<COSELabel> = [],
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
-    let spy = SpyKey(secret: key)
+    let spy = CountingRecipientKey(secret: key)
     let encryptHeaders = try COSEHeaders(protected: [1: COSEAlgorithm.a256GCM.cborValue], unprotected: [5: .bytes(Data(count: 11))])
     let encrypted = try COSEEncrypt(headers: encryptHeaders, ciphertext: Data(count: 36), recipients: recipients)
     #expect(throws: error ?? Self.ivError, sourceLocation: sourceLocation) {
@@ -251,7 +237,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
   /// Steps 1 to 3 look at the content headers only, so a broken recipient is not reached: an
   /// AES-CCM or AES-MAC message is refused before any recipient is read (RFC 9053 erratum 8061).
   @Test func theContentHeadersComeFirst() throws {
-    let spy = SpyKey(secret: key)
+    let spy = CountingRecipientKey(secret: key)
     let broken = try recipient([1: -3], ciphertext: nil)
     func encrypted(_ protected: CBORMap, _ unprotected: CBORMap = [5: .bytes(Data(count: 12))]) throws -> COSEEncrypt {
       try COSEEncrypt(headers: COSEHeaders(protected: protected, unprotected: unprotected), ciphertext: Data(count: 36), recipients: [broken])
@@ -412,7 +398,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
     try expect(.invalidFormat("ECDH-SS + HKDF-256 needs a salt or a PartyU nonce"), [recipient([:], protected: [1: -27])], senderKey: sender)
 
     // In a COSE_Mac, ECDH-ES is refused before its headers are read unless it is named.
-    let spy = SpyKey(secret: key)
+    let spy = CountingRecipientKey(secret: key)
     let es = try recipient([:], protected: [1: -25])
     let authenticated = try COSEMac(headers: COSEHeaders(protected: [1: 5]), payload: nil, authenticationTag: Data(count: 32), recipients: [es])
     #expect(throws: COSEError.unsupportedAlgorithm(.ecdhESHKDF256)) { try authenticated.verify(recipientAt: 0, using: spy) }
@@ -458,7 +444,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
   private let direct = [try! recipient([1: -6])]
 
   @Test func aDirectRecipientGivesTheSharedKey() throws {
-    let spy = SpyKey(secret: key)
+    let spy = CountingRecipientKey(secret: key)
     let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, keyID: Data([1]), using: key)
     #expect(try encrypted.decrypt(recipientAt: 0, using: spy) == plaintext)
     #expect(spy.calls.count == 1)
@@ -504,7 +490,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
     let withBase = try COSEKey.symmetric(key, baseIV: Data(count: 12))
     let encrypted = try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, nonce: .partialIV(Data([1])), using: withBase.contentKey())
     #expect(try encrypted.decrypt(using: withBase.contentKey()) == plaintext)
-    let spy = SpyKey(secret: key)
+    let spy = CountingRecipientKey(secret: key)
     let error = COSEError.invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: spy) }
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: withBase.recipientKey()) }
@@ -722,7 +708,7 @@ private func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext:
 /// any key is asked.
 @Suite struct SendingRuleTests {
   private let plaintext = Data("This is the content.".utf8)
-  private let spy = SpyKey(secret: SymmetricKey(data: Data(repeating: 7, count: 32)))
+  private let spy = CountingRecipientKey(secret: SymmetricKey(data: Data(repeating: 7, count: 32)))
   /// A P-256 public key, without `d`, as the recipient of ECDH.
   private let peer = try! COSEKey(P256.Signing.PrivateKey().publicKey)
 

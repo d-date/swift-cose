@@ -57,20 +57,54 @@ func externalAAD(_ json: JSON) -> Data {
   (json["external"] as? String).map(hex) ?? Data()
 }
 
-func coseKey(fromJWK jwk: JSON) throws -> COSEKey {
+/// The COSE_Key of a cose-wg JWK. With `publicOnly`, an EC or OKP key leaves out `d`, as a peer
+/// key of ECDH must (RFC 9053 §6.3.1): the vectors give every key with its `d`.
+func coseKey(fromJWK jwk: JSON, publicOnly: Bool = false) throws -> COSEKey {
   let id = (jwk["kid"] as? String).map { Data($0.utf8) }
   func bytes(_ name: String) -> Data? {
     (jwk[name] as? String).map(base64URL) ?? (jwk[name + "_hex"] as? String).map(hex)
   }
   let curves: [String: COSECurve] = ["P-256": .p256, "P-384": .p384, "P-521": .p521, "X25519": .x25519, "X448": .x448, "Ed25519": .ed25519, "Ed448": .ed448]
+  let d = publicOnly ? nil : bytes("d")
   switch jwk["kty"] as! String {
   case "EC":
-    return try .ec2(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, y: .coordinate(bytes("y")!), d: bytes("d"), keyID: id)
+    return try .ec2(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, y: .coordinate(bytes("y")!), d: d, keyID: id)
   case "OKP":
-    return try .okp(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, d: bytes("d"), keyID: id)
+    return try .okp(curve: curves[jwk["crv"] as! String]!, x: bytes("x")!, d: d, keyID: id)
   default:
     return try .symmetric(SymmetricKey(data: bytes("k")!), keyID: id)
   }
+}
+
+/// A recipient key that counts its calls and hands over `secret` for every symmetric algorithm.
+/// It does no key agreement.
+struct CountingRecipientKey: COSERecipientKey {
+  final class Calls: @unchecked Sendable {
+    var count = 0
+  }
+
+  let secret: SymmetricKey
+  let calls = Calls()
+
+  func symmetricSecret(for algorithm: COSEAlgorithm, operation: COSEKeyOperation) throws(COSEError) -> SymmetricKey {
+    calls.count += 1
+    return secret
+  }
+
+  func sharedSecret(with publicKey: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey {
+    calls.count += 1
+    throw .unsupportedAlgorithm(algorithm)
+  }
+}
+
+/// A COSE_recipient with these headers, `ciphertext` and own `recipients`.
+func recipient(_ unprotected: CBORMap, protected: CBORMap = [:], ciphertext: Data? = Data(), recipients: [COSERecipient]? = nil) throws -> COSERecipient {
+  COSERecipient(headers: try COSEHeaders(protected: protected, unprotected: unprotected), ciphertext: ciphertext, recipients: recipients)
+}
+
+/// A COSE_recipient whose protected header is `protectedBytes` as they are, such as `h'A0'`.
+func recipient(_ unprotected: CBORMap, protectedBytes: Data, ciphertext: Data? = Data()) throws -> COSERecipient {
+  COSERecipient(headers: try COSEHeaders(protectedBytes: protectedBytes, unprotected: unprotected), ciphertext: ciphertext)
 }
 
 struct Tally: CustomStringConvertible {
