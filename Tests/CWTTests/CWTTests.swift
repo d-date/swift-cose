@@ -26,6 +26,7 @@ private func vector(_ name: String) -> Data { hex(vectors[name]!) }
 
 private let signingKey = try! COSEKey(decoding: vector("ecdsaP256Key"))
 /// The RFC 8392 MAC examples use HMAC 256/64, which only a key bound to it accepts by default.
+/// The A.2.2 key's bytes say alg 10 (AES-CCM-16-64-128) where its diagnostic says 4 (RFC 8392 erratum 8655), so it is rewrapped.
 private let macKey = try! COSEKey.symmetric(COSEKey(decoding: vector("symmetric256Key")).symmetricKey(), algorithm: .hmacSHA256Truncated64).authenticator()
 
 /// Inside the validity window of the RFC examples (nbf 1443944944, exp 1444064944).
