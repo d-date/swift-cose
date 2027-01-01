@@ -636,6 +636,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     let curve: COSECurve
     var x = false
     var y = false
+    var ySignBit = false
     var extra: CBORMap = [:]
     let signs: COSEAlgorithm
     var verifierError: COSEError?
@@ -650,6 +651,9 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     Row(testDescription: "OKP Ed25519: crv, d", curve: .ed25519, signs: .eddsa),
     Row(testDescription: "EC2 P-256: crv, x, d", curve: .p256, x: true, signs: .es256),
     Row(testDescription: "EC2 P-256: crv, y, d", curve: .p256, y: true, signs: .es256),
+    Row(testDescription: "EC2 P-256: crv, y sign bit, d", curve: .p256, ySignBit: true, signs: .es256),
+    Row(testDescription: "EC2 P-384: crv, y sign bit, d", curve: .p384, ySignBit: true, signs: .es384),
+    Row(testDescription: "EC2 P-521: crv, y sign bit, d", curve: .p521, ySignBit: true, signs: .es512),
     Row(testDescription: "EC2 P-256: crv, d, alg ES256", curve: .p256, extra: [3: -7], signs: .es256),
     Row(
       testDescription: "EC2 P-256: crv, d, key_ops [sign]",
@@ -706,6 +710,7 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     try map.add(-1, row.curve.cborValue)
     if row.x { try map.add(-2, .bytes(Data(publicKey.prefix(size)))) }
     if row.y { try map.add(-3, .bytes(Data(publicKey.suffix(size)))) }
+    if row.ySignBit { try map.add(-3, .bool((publicKey.last ?? 0) & 1 == 1)) }
     try map.add(-4, .bytes(d))
     for entry in row.extra { try map.add(entry.key, entry.value) }
     let built = try COSEKey(parameters: map)

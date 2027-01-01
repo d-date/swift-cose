@@ -366,7 +366,11 @@ public struct COSEKey: Hashable, Sendable {
   /// 32-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
   /// ``p256PrivateKey()`` does.
   public func p256PublicKey() throws(COSEError) -> P256.Signing.PublicKey {
-    if derivesPublicKey { return try p256PrivateKey().publicKey }
+    if derivesPublicKey {
+      // Rebuilt from the point: on the BoringSSL backend a private key's publicKey keeps a copy of d.
+      let point = try p256PrivateKey().publicKey.x963Representation
+      return try Self.key { try P256.Signing.PublicKey(x963Representation: point) }
+    }
     return try ec2PublicKey(.p256, size: 32) { point, compressed in
       compressed ? try P256.Signing.PublicKey(compressedRepresentation: point) : try P256.Signing.PublicKey(x963Representation: point)
     }
@@ -379,7 +383,11 @@ public struct COSEKey: Hashable, Sendable {
   /// 48-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
   /// ``p384PrivateKey()`` does.
   public func p384PublicKey() throws(COSEError) -> P384.Signing.PublicKey {
-    if derivesPublicKey { return try p384PrivateKey().publicKey }
+    if derivesPublicKey {
+      // Rebuilt from the point: on the BoringSSL backend a private key's publicKey keeps a copy of d.
+      let point = try p384PrivateKey().publicKey.x963Representation
+      return try Self.key { try P384.Signing.PublicKey(x963Representation: point) }
+    }
     return try ec2PublicKey(.p384, size: 48) { point, compressed in
       compressed ? try P384.Signing.PublicKey(compressedRepresentation: point) : try P384.Signing.PublicKey(x963Representation: point)
     }
@@ -392,7 +400,11 @@ public struct COSEKey: Hashable, Sendable {
   /// 66-byte or boolean `y` that make a point on the curve; for a key with `d` that lacks either, as
   /// ``p521PrivateKey()`` does.
   public func p521PublicKey() throws(COSEError) -> P521.Signing.PublicKey {
-    if derivesPublicKey { return try p521PrivateKey().publicKey }
+    if derivesPublicKey {
+      // Rebuilt from the point: on the BoringSSL backend a private key's publicKey keeps a copy of d.
+      let point = try p521PrivateKey().publicKey.x963Representation
+      return try Self.key { try P521.Signing.PublicKey(x963Representation: point) }
+    }
     return try ec2PublicKey(.p521, size: 66) { point, compressed in
       compressed ? try P521.Signing.PublicKey(compressedRepresentation: point) : try P521.Signing.PublicKey(x963Representation: point)
     }
