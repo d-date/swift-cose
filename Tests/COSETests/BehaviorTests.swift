@@ -454,13 +454,15 @@ private struct OutsideKey: COSESigner, COSEVerifier {
       let key = try COSEKey(p256, compressed: true)
       if case .bool? = key[COSEKey.yLabel] {} else { Issue.record("y is not a boolean") }
       #expect(try key.p256PublicKey().rawRepresentation == p256.rawRepresentation)
-      // Half of all x have a point on the curve, so an x one byte short that was padded rather than refused would often read.
-      let shortX = try COSEKey.ec2(curve: .p256, x: Data(p256.rawRepresentation.prefix(31)), y: .isOdd(true))
-      #expect(throws: COSEError.self) { try shortX.p256PublicKey() }
       let p521 = P521.Signing.PrivateKey().publicKey
       #expect(try COSEKey(p521, compressed: true).p521PublicKey().rawRepresentation == p521.rawRepresentation)
       let p384 = P384.Signing.PrivateKey().publicKey
       #expect(try COSEKey(p384, compressed: true).p384PublicKey().rawRepresentation == p384.rawRepresentation)
+    }
+    // x = 0 is on P-256 with either sign bit, so an x of 31 zero bytes that was padded rather than refused would read.
+    for odd in [false, true] {
+      let shortX = try COSEKey.ec2(curve: .p256, x: Data(count: 31), y: .isOdd(odd))
+      #expect(throws: COSEError.self) { try shortX.p256PublicKey() }
     }
   }
 
