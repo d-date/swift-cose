@@ -11,6 +11,15 @@ private enum Keys {
   /// A 32-byte key, so A256GCM and ChaCha20/Poly1305 inputs reach the tag check, with a Base IV
   /// for inputs that carry a Partial IV.
   static let contentKey = try! COSEKey.symmetric(SymmetricKey(data: Data(repeating: 2, count: 32)), baseIV: Data(repeating: 3, count: 12)).contentKey()
+  /// Keys of 16, 24 and 32 bytes, for AES-GCM, key wrap and direct+HKDF, and of 64 for HMAC 512/512.
+  static let recipientKeys = [16, 24, 32, 64].map { SymmetricKey(data: Data(repeating: 4, count: $0)) }
+  /// Every content, MAC and recipient algorithm, so no input stops at `allowedAlgorithms`, and
+  /// HMAC 256/64 and ECDH-ES in a COSE_Mac are read.
+  static let recipientAlgorithms: Set<COSEAlgorithm> = macAlgorithms.union([
+    .a128GCM, .a192GCM, .a256GCM, .chaCha20Poly1305, .direct, .a128KW, .a192KW, .a256KW, .directHKDFSHA256, .directHKDFSHA512,
+    .ecdhESHKDF256, .ecdhESHKDF512, .ecdhSSHKDF256, .ecdhSSHKDF512, .ecdhESA128KW, .ecdhESA192KW, .ecdhESA256KW,
+    .ecdhSSA128KW, .ecdhSSA192KW, .ecdhSSA256KW,
+  ])
 }
 
 /// Reads and checks every countersignature on `target`, and those on them. Putting the first
@@ -90,6 +99,30 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
   }
   if let message = try? COSEEncrypt(decoding: bytes) {
     _ = try? message.decrypt(using: Keys.contentKey, detachedCiphertext: message.ciphertext == nil ? Data() : nil, requireProtectedAlgorithm: false)
+    for index in message.recipients.indices {
+      for key in Keys.recipientKeys {
+        _ = try? message.decrypt(
+          recipientAt: index,
+          using: key,
+          detachedCiphertext: message.ciphertext == nil ? Data() : nil,
+          requireProtectedAlgorithm: false,
+          allowedAlgorithms: Keys.recipientAlgorithms
+        )
+      }
+    }
+  }
+  if let message = try? COSEMac(decoding: bytes) {
+    for index in message.recipients.indices {
+      for key in Keys.recipientKeys {
+        _ = try? message.verify(
+          recipientAt: index,
+          using: key,
+          detachedPayload: message.payload == nil ? Data() : nil,
+          requireProtectedAlgorithm: false,
+          allowedAlgorithms: Keys.recipientAlgorithms
+        )
+      }
+    }
   }
   func readX509(_ headers: COSEHeaders) {
     let certificates = (try? headers.x5chain()) ?? (try? headers.x5bag()) ?? nil
