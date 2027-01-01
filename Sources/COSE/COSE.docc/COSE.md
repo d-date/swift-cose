@@ -1,6 +1,6 @@
 # ``COSE``
 
-Sign, MAC and read COSE messages (RFC 9052, RFC 9053) with swift-crypto keys.
+Sign, MAC, encrypt and read COSE messages (RFC 9052, RFC 9053) with swift-crypto keys.
 
 ## Overview
 
@@ -23,15 +23,15 @@ Each message reads with or without its tag and writes either way. ``COSEHeaders`
 
 ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-DSA-87 sign and verify with swift-crypto keys, and a key only takes the algorithms of its own curve. RFC 9864 has the IANA registry mark ES256, ES384, ES512 and EdDSA Deprecated because they do not name the curve. The P-256, P-384, P-521 and Ed25519 keys still write them by default, so that verifiers that know only the RFC 9053 identifiers accept the message, and `declaring(.esp256)` and the like write the fully-specified ones. HMAC uses `SymmetricKey` and compares tags in constant time. On Apple platforms ML-DSA needs iOS 26, macOS 26 and the like.
 
-``COSEKey`` and ``COSEKeySet`` read and write EC2, OKP, AKP and symmetric keys, and keep every parameter they do not know. ``COSEKey`` also makes a signer, verifier or authenticator that honours the key's `alg` and `key_ops`.
+``COSEKey`` and ``COSEKeySet`` read and write EC2, OKP, AKP and symmetric keys, and keep every parameter they do not know. ``COSEKey`` also makes a signer, verifier, authenticator or content key that honours the key's `alg` and `key_ops`.
 
-``COSEEncrypt0`` and ``COSEEncrypt`` read and write the structure only. This package does no content encryption yet.
+``COSEEncrypt0`` and ``COSEEncrypt`` encrypt and decrypt with A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305, through a ``COSEContentKey`` such as `SymmetricKey`. `encrypt` writes a fresh random IV unless a ``COSENonce`` says otherwise. `decrypt` refuses every other `alg` and, on ``COSEEncrypt``, every recipient that is not direct, since this package does not yet recover a key from a recipient.
 
 Every message, signer, recipient and countersignature is a ``COSECountersignable``. `countersigned(using:)` adds an RFC 9338 countersignature under label 11, and `verifyCountersignature(at:using:)` checks one with the rules `verify` uses. To check them all, pass each that `countersignatures()` returns to `verifyCountersignature(_:using:)`. ``COSECountersignature`` reads and writes one on its own, with tag 19.
 
 ### Extending
 
-Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, or to ``COSEAuthenticator``, to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal. This example uses a private-use value, below -65536.
+Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, to ``COSEAuthenticator``, or to ``COSEContentKey``, to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal. This example uses a private-use value, below -65536.
 
 ```swift
 extension COSEAlgorithm { static let acmeSignature: COSEAlgorithm = -65537 }
@@ -88,6 +88,11 @@ extension AcmePublicKey: COSEVerifier {
 - ``COSEVerifier``
 - ``COSEDeclaredSigner``
 - ``COSEAuthenticator``
+
+### Encryption
+
+- ``COSEContentKey``
+- ``COSENonce``
 
 ### Errors
 
