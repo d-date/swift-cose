@@ -20,6 +20,8 @@ private enum Keys {
     .ecdhESHKDF256, .ecdhESHKDF512, .ecdhSSHKDF256, .ecdhSSHKDF512, .ecdhESA128KW, .ecdhESA192KW, .ecdhESA256KW,
     .ecdhSSA128KW, .ecdhSSA192KW, .ecdhSSA256KW,
   ])
+  /// A sender's static key, so ECDH-SS inputs pass the senderKey check.
+  static let senderKey = try! COSEKey(verifier)
 }
 
 /// Reads and checks every countersignature on `target`, and those on them. Putting the first
@@ -109,6 +111,17 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
           allowedAlgorithms: Keys.recipientAlgorithms
         )
       }
+      // The gates that only a nil allowedAlgorithms opens, and the senderKey path of ECDH-SS.
+      let detached = message.ciphertext == nil ? Data() : nil
+      _ = try? message.decrypt(recipientAt: index, using: Keys.recipientKeys[2], detachedCiphertext: detached, requireProtectedAlgorithm: false)
+      _ = try? message.decrypt(
+        recipientAt: index,
+        using: Keys.recipientKeys[2],
+        senderKey: Keys.senderKey,
+        detachedCiphertext: detached,
+        requireProtectedAlgorithm: false,
+        allowedAlgorithms: Keys.recipientAlgorithms
+      )
     }
   }
   if let message = try? COSEMac(decoding: bytes) {
@@ -122,6 +135,16 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
           allowedAlgorithms: Keys.recipientAlgorithms
         )
       }
+      let detached = message.payload == nil ? Data() : nil
+      _ = try? message.verify(recipientAt: index, using: Keys.recipientKeys[2], detachedPayload: detached, requireProtectedAlgorithm: false)
+      _ = try? message.verify(
+        recipientAt: index,
+        using: Keys.recipientKeys[2],
+        senderKey: Keys.senderKey,
+        detachedPayload: detached,
+        requireProtectedAlgorithm: false,
+        allowedAlgorithms: Keys.recipientAlgorithms
+      )
     }
   }
   func readX509(_ headers: COSEHeaders) {
