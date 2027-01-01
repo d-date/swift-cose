@@ -20,6 +20,7 @@ The package has two products: `COSE` for messages and keys, and `CWT` for CBOR W
 ```swift
 import COSE
 import Crypto
+import Foundation
 
 let key = P256.Signing.PrivateKey()
 let message = try COSESign1.sign(payload: Data("hello".utf8), using: key)
@@ -62,6 +63,10 @@ The `CWT` product reads, builds and checks CBOR Web Tokens ([RFC 8392](https://w
 
 ```swift
 import CWT
+import Crypto
+import Foundation
+
+let key = P256.Signing.PrivateKey()
 
 var claims = CWTClaims()
 claims.issuer = "coap://as.example.com"
