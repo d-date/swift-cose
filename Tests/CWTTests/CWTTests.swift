@@ -595,6 +595,7 @@ private typealias Verifier = CWT.Verifier
     #expect(throws: CWTError.cose(.verificationFailed)) { try CWT(decoding: vector("signed")).validatedClaims(using: other, at: validNow, issuer: issuer, audience: audience) }
     let otherKey = SymmetricKey(data: Data(repeating: 8, count: 32))
     #expect(throws: CWTError.cose(.verificationFailed)) { try token([1: .text(issuer), 3: .text(audience)]).validatedClaims(using: .authentication(otherKey), at: now, issuer: issuer, audience: audience) }
+    #expect(throws: CWTError.cose(.verificationFailed)) { try token([1: .text(wrong), 3: .text(wrong)]).validatedClaims(using: .authentication(otherKey), at: now, issuer: issuer, audience: audience) }
     #expect(throws: CWTError.cose(.unsupportedAlgorithm(.es256))) {
       try CWT(decoding: vector("signed")).validatedClaims(using: signature, options: .init(allowedAlgorithms: [.esp256]), at: validNow, issuer: issuer, audience: audience)
     }
