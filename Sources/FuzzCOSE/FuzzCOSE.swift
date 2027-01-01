@@ -13,6 +13,40 @@ private enum Keys {
   static let contentKey = try! COSEKey.symmetric(SymmetricKey(data: Data(repeating: 2, count: 32)), baseIV: Data(repeating: 3, count: 12)).contentKey()
 }
 
+/// Reads and checks every countersignature on `target`, and those on them. Putting the first
+/// one back must give `target` again.
+private func checkCountersignatures<Target: COSECountersignable & Hashable>(_ target: Target) {
+  let detached: [Data?] = [nil, Data()]
+  _ = try? target.abbreviatedCountersignature()
+  for payload in detached {
+    _ = try? target.verifyAbbreviatedCountersignature(using: Keys.verifier, algorithm: .es256, detachedPayload: payload)
+  }
+  for countersignature in (try? target.v1Countersignatures()) ?? [] {
+    for payload in detached {
+      _ = try? target.verifyV1Countersignature(countersignature, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
+    }
+  }
+  _ = try? target.verifyV1Countersignature(at: 0, using: Keys.verifier, requireProtectedAlgorithm: false)
+  _ = try? target.verifyCountersignature(at: 0, using: Keys.verifier, requireProtectedAlgorithm: false)
+  guard let countersignatures = try? target.countersignatures() else { return }
+  for countersignature in countersignatures {
+    for payload in detached {
+      _ = try? target.verifyCountersignature(countersignature, using: Keys.verifier, detachedPayload: payload, requireProtectedAlgorithm: false)
+    }
+    checkCountersignatures(countersignature)
+  }
+  if let first = countersignatures.first {
+    precondition((try? target.replacingCountersignature(at: 0, with: first)) == target, "Putting back a countersignature changed \(target)")
+  }
+}
+
+private func checkCountersignatures(of recipients: [COSERecipient]) {
+  for recipient in recipients {
+    checkCountersignatures(recipient)
+    checkCountersignatures(of: recipient.recipients ?? [])
+  }
+}
+
 #if FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
   @c(LLVMFuzzerTestOneInput)
 #endif
@@ -33,6 +67,7 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
   roundTrip({ try COSEMac(decoding: $0) }, { $0.encoded() })
   roundTrip({ try COSEEncrypt0(decoding: $0) }, { $0.encoded() })
   roundTrip({ try COSEEncrypt(decoding: $0) }, { $0.encoded() })
+  roundTrip({ try COSECountersignature(decoding: $0) }, { $0.encoded() })
   roundTrip({ try CWT(decoding: $0) }, { $0.encoded() })
   roundTrip({ try CWTClaims(decoding: $0) }, { $0.encoded })
   roundTrip({ try CWTContent(plaintext: $0) }, { $0.encoded })
@@ -69,6 +104,22 @@ public func fuzzCOSE(_ data: UnsafePointer<UInt8>, _ size: Int) -> CInt {
     readX509(message.headers)
     for signature in message.signatures { readX509(signature.headers) }
   }
+  if let message = try? COSESign1(decoding: bytes) { checkCountersignatures(message) }
+  if let message = try? COSESign(decoding: bytes) {
+    checkCountersignatures(message)
+    for signature in message.signatures { checkCountersignatures(signature) }
+  }
+  if let message = try? COSEMac0(decoding: bytes) { checkCountersignatures(message) }
+  if let message = try? COSEMac(decoding: bytes) {
+    checkCountersignatures(message)
+    checkCountersignatures(of: message.recipients)
+  }
+  if let message = try? COSEEncrypt0(decoding: bytes) { checkCountersignatures(message) }
+  if let message = try? COSEEncrypt(decoding: bytes) {
+    checkCountersignatures(message)
+    checkCountersignatures(of: message.recipients)
+  }
+  if let countersignature = try? COSECountersignature(decoding: bytes) { checkCountersignatures(countersignature) }
   for algorithm: COSEAlgorithm in [.sha1, .sha256Truncated64, .sha256, .sha512Truncated256, .shake128, .sha384, .sha512, .shake256] {
     precondition((try? algorithm.digest(of: bytes))?.count == algorithm.digestLength)
   }
