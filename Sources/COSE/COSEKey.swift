@@ -478,8 +478,8 @@ public struct COSEKey: Hashable, Sendable {
     return SymmetricKey(data: k)
   }
 
-  /// The public key as a verifier. A key with `alg` verifies only that algorithm, and one
-  /// with `key_ops` needs `verify` in it.
+  /// The public key as a verifier. A key with `alg` verifies only that algorithm, which must fit
+  /// the key as it must for ``signer()``, and one with `key_ops` needs `verify` in it.
   ///
   /// EC2 keys on P-256, P-384 and P-521, OKP keys on Ed25519 and AKP keys for ML-DSA-65 and
   /// ML-DSA-87 have one. The public key is read from `x` and `y` (or `pub`). An EC2 or OKP private
@@ -487,9 +487,10 @@ public struct COSEKey: Hashable, Sendable {
   /// ``p256PublicKey()`` and the other conversions do.
   ///
   /// Throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `verify`, for any other key
-  /// type or curve, for an AKP key without `alg`, or as the matching conversion such as
-  /// ``p256PublicKey()`` does; ``COSEError/unsupportedAlgorithm(_:)`` for an AKP `alg` other than
-  /// ML-DSA-65 and ML-DSA-87, or for ML-DSA before iOS 26, macOS 26 and the like.
+  /// type or curve, for an EC2 or OKP `alg` that does not fit, for an AKP key without `alg`, or
+  /// as the matching conversion such as ``p256PublicKey()`` does;
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for an AKP `alg` other than ML-DSA-65 and ML-DSA-87,
+  /// or for ML-DSA before iOS 26, macOS 26 and the like.
   public func verifier() throws(COSEError) -> any COSEVerifier {
     try requireOperation(.verify)
     let base: any COSEVerifier
@@ -502,6 +503,8 @@ public struct COSEKey: Hashable, Sendable {
     default: throw .invalidKey("No verifier for kty \(keyType) with crv \(curve.map(\.description) ?? "none")")
     }
     guard let algorithm else { return base }
+    // akpVerifier() has already refused an AKP alg it cannot verify.
+    if keyType != .akp, !curveAlgorithms.contains(algorithm) { throw .invalidKey("alg \(algorithm) does not fit this key") }
     return AlgorithmRestrictedVerifier(base: base, allowed: algorithm)
   }
 
