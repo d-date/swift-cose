@@ -44,14 +44,14 @@ try received.verify(using: key.publicKey)           // throws COSEError.verifica
 - `verify` and `verifySignature(at:)` take `allowedAlgorithms: Set<COSEAlgorithm>?`. A protected `alg` outside the set throws `unsupportedAlgorithm` before any signature or MAC is checked, for example `allowedAlgorithms: [.hmacSHA256]` refuses HMAC 256/64. `nil`, the default, accepts any `alg` the key can use except HMAC 256/64: a 32-byte key also checks HMAC 256/256, so the sender's `alg` would otherwise choose an 8-byte tag. To accept HMAC 256/64, list it (`allowedAlgorithms: [.hmacSHA256Truncated64]`) or verify with the `authenticator()` of a `COSEKey` whose `alg` is HMAC 256/64. `authenticate` still makes HMAC 256/64 tags.
 - `COSEKey.verifier()`, `signer()` and `authenticator()` honour the key. With `alg`, the result accepts only that algorithm (a signer writes it, and throws `invalidKey` if it does not fit the key). With `key_ops`, `verifier()` needs `verify`, `signer()` needs `sign`, and the authenticator needs `MAC create` to make a tag and `MAC verify` to check one, or `invalidKey` is thrown. `symmetricKey()` and the `p256PublicKey()`-style accessors return the raw key and ignore both.
 - ML-DSA-65 and ML-DSA-87 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) sign and verify with swift-crypto's `MLDSA65` and `MLDSA87` keys, with an empty context and no HashML-DSA. `COSEKey` reads and writes the AKP key type (`pub`, and `priv` as the 32-byte seed). ML-DSA-44 is recognized but throws `unsupportedAlgorithm`, since swift-crypto has no `MLDSA44`. On Apple platforms the ML-DSA API needs iOS 26 or macOS 26 and the like; below that, `COSEKey.signer()` and `verifier()` throw `unsupportedAlgorithm`.
-- Algorithms, labels, curves and key types are open structs. Another package adds its own, and conforms its own key type to `COSESigner` and `COSEVerifier` to plug in, for example Brainpool or Ed448:
+- Algorithms, labels, curves and key types are open structs. Another package adds its own, and conforms its own key type to `COSESigner` and `COSEVerifier` to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal (see [Versioning](#versioning)). This example uses a private-use value, below -65536:
 
 ```swift
-extension COSEAlgorithm { static let esb256: COSEAlgorithm = -261 }
+extension COSEAlgorithm { static let acmeSignature: COSEAlgorithm = -65537 }
 
-extension BrainpoolP256PublicKey: COSEVerifier {
+extension AcmePublicKey: COSEVerifier {
   public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
-    guard algorithm == .esb256 || algorithm == .es256 else { throw .unsupportedAlgorithm(algorithm) }
+    guard algorithm == .acmeSignature else { throw .unsupportedAlgorithm(algorithm) }
     return verify(signature, message)
   }
 }
@@ -129,7 +129,11 @@ swift-cose follows [Semantic Versioning](https://semver.org). It covers the publ
 
 `COSEError`, `CWTError` and `CWT.Verifier` may gain cases in a minor release, so a `switch` over one of them needs `@unknown default`.
 
+A minor release also adds IANA-registered values as statics on `COSEAlgorithm`, `COSELabel`, `COSECurve`, `COSEKeyType` and `COSEKeyOperation`, and members to the COSE and CWT types. A package that extends these types publicly should use names that cannot collide, such as names with a prefix, or keep the extension internal. An internal declaration in an app's own module wins over the library's, so a new release does not break it. Two public declarations of one name collide. If a module `Plugin` declares a public `COSEAlgorithm.a128GCM` and a later swift-cose release declares one too, a plain `.a128GCM` is ambiguous in code that imports both, and Swift 6.4's module selector picks one: `COSEAlgorithm.Plugin::a128GCM`, or `.Plugin::a128GCM` where the type is known.
+
 The public API exposes swift-cbor types such as `CBORValue` and `CBORMap`, so a major release of swift-cbor means a major release of swift-cose.
+
+The public API also exposes swift-crypto types: the key conformances such as `P256.Signing.PrivateKey: COSESigner` and `SymmetricKey: COSEAuthenticator`, the `COSEKey.init(_:)` initializers that take swift-crypto keys, `p256PublicKey()` and the other key accessors, and the `MLDSA65` and `MLDSA87` keys. Package.swift requires swift-crypto `from: "5.0.0"`. A new swift-crypto major whose types stay compatible is taken in a minor release that widens this range. One that breaks them means a major release of swift-cose.
 
 A patch release never raises the Swift tools version or a minimum platform version. A minor release can, and its release notes say so.
 

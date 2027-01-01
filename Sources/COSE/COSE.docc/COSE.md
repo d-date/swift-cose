@@ -29,14 +29,14 @@ ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-D
 
 ### Extending
 
-Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, or to ``COSEAuthenticator``, to plug in.
+Algorithms, labels, curves and key types are open structs, so another package adds its own. It conforms its own key type to ``COSESigner`` and ``COSEVerifier``, or to ``COSEAuthenticator``, to plug in. Minor releases add registered values to these types, so give a public addition a prefix or keep it internal. This example uses a private-use value, below -65536.
 
 ```swift
-extension COSEAlgorithm { static let esb256: COSEAlgorithm = -261 }
+extension COSEAlgorithm { static let acmeSignature: COSEAlgorithm = -65537 }
 
-extension BrainpoolP256PublicKey: COSEVerifier {
+extension AcmePublicKey: COSEVerifier {
   public func isValidSignature(_ signature: Data, over message: Data, algorithm: COSEAlgorithm) throws(COSEError) -> Bool {
-    guard algorithm == .esb256 || algorithm == .es256 else { throw .unsupportedAlgorithm(algorithm) }
+    guard algorithm == .acmeSignature else { throw .unsupportedAlgorithm(algorithm) }
     return verify(signature, message)
   }
 }

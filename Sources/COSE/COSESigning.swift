@@ -7,7 +7,7 @@ import Crypto
 #endif
 
 /// Produces COSE signatures. Conform a type from any package, for example a
-/// Brainpool or Ed448 key, to sign with it.
+/// key in a hardware token, to sign with it.
 public protocol COSESigner: Sendable {
   /// The identifier written into the `alg` header.
   var algorithm: COSEAlgorithm { get }

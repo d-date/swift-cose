@@ -3,10 +3,12 @@ import CBOR
 /// A COSE algorithm identifier (RFC 9053 and the IANA registry).
 ///
 /// The type is open: a package that implements an algorithm this one does not
-/// declares it next to its own verifier,
+/// declares it next to its own verifier. Minor releases add registered
+/// algorithms, so give a public declaration a prefix or keep it internal. With a
+/// private-use value, below -65536,
 ///
 ///     extension COSEAlgorithm {
-///       static let esb256: COSEAlgorithm = -261
+///       static let acmeSignature: COSEAlgorithm = -65537
 ///     }
 public struct COSEAlgorithm: COSEIdentifier {
   /// The identifier as a CBOR integer or text string.
