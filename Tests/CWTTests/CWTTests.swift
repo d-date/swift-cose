@@ -108,19 +108,21 @@ private let validNow = Date(timeIntervalSince1970: 1_444_000_000)
   #if os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows)
     @Test(arguments: [Double.nan, .infinity, -.infinity])
     func typedDateSettersStopTheProgramOnANonFiniteDate(seconds: Double) async {
-      await #expect(processExitsWith: .failure) { [seconds] in
+      // Swift Testing 6.4.0 sends captured values to the child process as JSON, which cannot
+      // encode NaN or an infinity, so the date crosses as its bit pattern.
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
         var claims = CWTClaims()
-        claims.expirationTime = .fractional(seconds)
+        claims.expirationTime = .fractional(Double(bitPattern: bits))
         _ = claims.encoded
       }
-      await #expect(processExitsWith: .failure) { [seconds] in
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
         var claims = CWTClaims()
-        claims.notBefore = .fractional(seconds)
+        claims.notBefore = .fractional(Double(bitPattern: bits))
         _ = claims.encoded
       }
-      await #expect(processExitsWith: .failure) { [seconds] in
+      await #expect(processExitsWith: .failure) { [bits = seconds.bitPattern as UInt64] in
         var claims = CWTClaims()
-        claims.issuedAt = .fractional(seconds)
+        claims.issuedAt = .fractional(Double(bitPattern: bits))
         _ = claims.encoded
       }
     }
