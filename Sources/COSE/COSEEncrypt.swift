@@ -100,15 +100,13 @@ public struct COSEEncrypt0: Hashable, Sendable {
     try ContentEncryption.open(
       headers: headers,
       ciphertext: ciphertext,
-      recipients: [],
       context: .encrypt0,
       externalAAD: externalAAD,
       detachedCiphertext: detachedCiphertext,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
       allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels,
-      key: key
-    )
+      understoodCriticalLabels: understoodCriticalLabels
+    ) { _, _ in key }
   }
 
   /// Encrypts `plaintext` under `algorithm` (RFC 9052 §5.3). `alg` is added to the protected
@@ -242,15 +240,16 @@ public struct COSEEncrypt: Hashable, Sendable {
     try ContentEncryption.open(
       headers: headers,
       ciphertext: ciphertext,
-      recipients: recipients,
       context: .encrypt,
       externalAAD: externalAAD,
       detachedCiphertext: detachedCiphertext,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
       allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels,
-      key: key
-    )
+      understoodCriticalLabels: understoodCriticalLabels
+    ) { _, _ throws(COSEError) in
+      for recipient in recipients { try ContentEncryption.requireDirect(recipient) }
+      return key
+    }
   }
 
   /// Encrypts `plaintext` under `algorithm` with the key the sender and the recipient already

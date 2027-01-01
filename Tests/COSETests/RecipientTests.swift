@@ -138,3 +138,31 @@ import Testing
     #expect(COSEKeyDistribution.direct(key).keyID == nil)
   }
 }
+
+/// 1.1 behaviour that reading recipients keeps.
+@Suite struct RecipientRegressionTests {
+  /// At ca9849c, `decrypt(using:)` refused a recipient that is not direct with
+  /// ``COSEError/unsupportedAlgorithm(_:)`` of its `alg`, after the content `alg` and before the
+  /// nonce. It still does, with the same error, for the recipients that
+  /// `decrypt(recipientAt:using:)` reads, whether or not the IV is well-formed.
+  @Test func decryptUsingStillRefusesRecipientsThatAreNotDirect() throws {
+    let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+    let sealed = try COSEEncrypt.encrypt(plaintext: Data("This is the content.".utf8), algorithm: .a256GCM, using: key)
+    let ephemeral = try COSEKey(P256.Signing.PrivateKey().publicKey).cborValue
+    let recipients: [(Int64, COSERecipient)] = [
+      (-3, COSERecipient(headers: try COSEHeaders(unprotected: [1: -3]), ciphertext: Data(count: 40))),
+      (-10, COSERecipient(headers: try COSEHeaders(protected: [1: -10], unprotected: [-20: .bytes(Data([1]))]), ciphertext: Data())),
+      (-25, COSERecipient(headers: try COSEHeaders(protected: [1: -25], unprotected: [-1: ephemeral]), ciphertext: Data())),
+      (-31, COSERecipient(headers: try COSEHeaders(protected: [1: -31], unprotected: [-1: ephemeral]), ciphertext: Data(count: 40))),
+      (-32, COSERecipient(headers: try COSEHeaders(protected: [1: -32], unprotected: [-3: .bytes(Data([1]))]), ciphertext: Data(count: 24))),
+    ]
+    for (algorithm, recipient) in recipients {
+      for iv in [sealed.headers.iv!, Data(count: 11)] {
+        let headers = try COSEHeaders(protectedBytes: sealed.headers.protectedBytes, unprotected: [5: .bytes(iv)])
+        let message = try COSEEncrypt(headers: headers, ciphertext: sealed.ciphertext, recipients: [recipient])
+        #expect(throws: COSEError.unsupportedAlgorithm(COSEAlgorithm(algorithm))) { try message.decrypt(using: key) }
+        #expect(throws: COSEError.unsupportedAlgorithm(COSEAlgorithm(algorithm))) { try message.decrypt(using: key, requireProtectedAlgorithm: false, allowedAlgorithms: [.a256GCM, COSEAlgorithm(algorithm)]) }
+      }
+    }
+  }
+}

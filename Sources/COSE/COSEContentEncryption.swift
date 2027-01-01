@@ -173,22 +173,25 @@ enum ContentEncryption {
     return (headers, try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad))
   }
 
-  static func open(
+  /// RFC 9052 §5.3 in a fixed order: `crit`, `alg`, the content `alg`, then `recipientStage`,
+  /// then the nonce, the ciphertext and last the key. `recipientStage` gets the content `alg` and
+  /// its key length, checks the recipients from public data only, and returns the key, which is
+  /// not used before the nonce and the ciphertext have passed their checks.
+  static func open<Key: COSEContentKey>(
     headers: COSEHeaders,
     ciphertext: Data?,
-    recipients: [COSERecipient],
     context: COSEStructure.EncryptionContext,
     externalAAD: Data,
     detachedCiphertext: Data?,
     requireProtectedAlgorithm: Bool,
     allowedAlgorithms: Set<COSEAlgorithm>?,
     understoodCriticalLabels: Set<COSELabel>,
-    key: some COSEContentKey
+    recipientStage: (_ algorithm: COSEAlgorithm, _ keyLength: Int) throws(COSEError) -> Key
   ) throws(COSEError) -> Data {
     try headers.requireUnderstood(understoodCriticalLabels.union([.iv, .partialIV]))
     let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
-    guard algorithm.contentKeyLength != nil else { throw .unsupportedAlgorithm(algorithm) }
-    for recipient in recipients { try requireDirect(recipient) }
+    guard let keyLength = algorithm.contentKeyLength else { throw .unsupportedAlgorithm(algorithm) }
+    let key = try recipientStage(algorithm, keyLength)
     let nonce = try nonce(iv: headers.iv, partialIV: headers.partialIV, baseIV: key.baseIV)
     let sealed: Data
     switch (ciphertext, detachedCiphertext) {
