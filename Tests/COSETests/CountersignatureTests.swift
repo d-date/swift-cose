@@ -482,6 +482,28 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     #expect(throws: COSEError.invalidFormat("No countersignature at index 0")) { try message.verifyV1Countersignature(at: 0, using: key.publicKey) }
   }
 
+  @Test func theOptionsBoundTheCountersignatureHeaders() throws {
+    let target = try COSESign1.sign(payload: payload, using: key)
+    // {_ 1: -8}, an indefinite-length map.
+    let indefinite = try COSEHeaders(protectedBytes: hex("BF0127FF"), unprotected: CBORMap())
+    let toBeSigned = COSEStructure.countersignature(
+      bodyProtectedBytes: target.headers.signedProtectedBytes,
+      signProtectedBytes: indefinite.signedProtectedBytes,
+      payload: payload,
+      otherFields: [target.signature]
+    )
+    let message = try target.addingCountersignature(COSECountersignature(headers: indefinite, signature: key.signature(over: toBeSigned)))
+    try message.verifyCountersignature(at: 0, using: key.publicKey)
+    let strict = CBORDecodingOptions(allowsIndefiniteLength: false)
+    let error = COSEError.invalidFormat("CBOR: \(CBORError.indefiniteLengthNotAllowed)")
+    #expect(throws: error) { try message.countersignatures(options: strict) }
+    #expect(throws: error) { try message.verifyCountersignature(at: 0, using: key.publicKey, options: strict) }
+    let v1 = try relabel(message, 11, 7)
+    #expect(try v1.v1Countersignatures().count == 1)
+    #expect(throws: error) { try v1.v1Countersignatures(options: strict) }
+    #expect(throws: error) { try v1.verifyV1Countersignature(at: 0, using: key.publicKey, options: strict) }
+  }
+
   @Test func algMustBeProtected() throws {
     #expect(throws: COSEError.invalidFormat("alg must be in the protected header")) {
       try COSESign1.sign(payload: payload, using: key).countersigned(unprotected: [1: -8], using: NeverCalled())
