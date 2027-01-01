@@ -359,6 +359,10 @@ public struct COSEEncrypt: Hashable, Sendable {
         allowedAlgorithms: allowedAlgorithms,
         understoodCriticalLabels: understoodCriticalLabels
       )
+      // A recovered key has no Base IV, so the Partial IV is refused before its length is judged.
+      if headers.iv == nil, headers.partialIV != nil {
+        throw .invalidKey("A Partial IV needs a key with a Base IV of \(ContentEncryption.nonceLength) bytes")
+      }
       return RecipientContentKey(reading: reading, key: key)
     }
   }

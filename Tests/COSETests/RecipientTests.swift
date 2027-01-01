@@ -576,6 +576,14 @@ import Testing
     let error = COSEError.invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: spy) }
     #expect(throws: error) { try encrypted.decrypt(recipientAt: 0, using: withBase.recipientKey()) }
+    // Whatever its length, where `decrypt(using:)` judges the length first.
+    let long = try COSEEncrypt(
+      headers: COSEHeaders(protectedBytes: encrypted.headers.protectedBytes, unprotected: [COSELabel.partialIV.cborValue: .bytes(Data(count: 13))]),
+      ciphertext: encrypted.ciphertext,
+      recipients: encrypted.recipients
+    )
+    #expect(throws: COSEError.invalidFormat("The Partial IV is longer than 12 bytes")) { try long.decrypt(using: withBase.contentKey()) }
+    #expect(throws: error) { try long.decrypt(recipientAt: 0, using: spy) }
     // The recipient is judged first, as for an IV.
     #expect(throws: COSEError.invalidFormat("There is no recipient at index 1")) { try encrypted.decrypt(recipientAt: 1, using: spy) }
     #expect(spy.calls.count == 0)
