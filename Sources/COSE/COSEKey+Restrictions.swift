@@ -72,6 +72,35 @@ struct KeyRestrictedContentKey: COSEContentKey {
   }
 }
 
+struct KeyRestrictedRecipientKey: COSERecipientKey {
+  let key: SymmetricKey
+  let allowed: COSEAlgorithm?
+  let operations: [COSEKeyOperation]?
+
+  func symmetricSecret(for algorithm: COSEAlgorithm, operation: COSEKeyOperation) throws(COSEError) -> SymmetricKey {
+    if let operations, !operations.contains(where: { Self.entry($0, allows: operation) }) {
+      throw .invalidKey("key_ops does not allow \(operation)")
+    }
+    if let allowed, algorithm != allowed { throw .unsupportedAlgorithm(algorithm) }
+    return key
+  }
+
+  func sharedSecret(with publicKey: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey {
+    throw .unsupportedAlgorithm(algorithm)
+  }
+
+  /// Whether the `key_ops` entry `entry` allows `operation`: `derive bits` also allows
+  /// `derive key`, and `encrypt` and `decrypt` also allow `wrap key` and `unwrap key`.
+  private static func entry(_ entry: COSEKeyOperation, allows operation: COSEKeyOperation) -> Bool {
+    switch operation {
+    case .deriveKey: entry == .deriveKey || entry == .deriveBits
+    case .wrapKey: entry == .wrapKey || entry == .encrypt
+    case .unwrapKey: entry == .unwrapKey || entry == .decrypt
+    default: entry == operation
+    }
+  }
+}
+
 extension COSEKey {
   func requireOperation(_ operation: COSEKeyOperation) throws(COSEError) {
     if let operations = keyOperations, !operations.contains(operation) {

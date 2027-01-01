@@ -1,3 +1,6 @@
+import CBOR
+import Crypto
+import Foundation
 import Testing
 
 @testable import COSE
@@ -58,5 +61,64 @@ import Testing
   func aJWKKeepsItsOKPCurve(name: String, curve: COSECurve) throws {
     let key = try coseKey(fromJWK: ["kty": "OKP", "crv": name, "x_hex": "7FFE91F5F932DAE92BE603F55FAC0F4C4C9328906EE550EDCB7F6F7626EBC07E"])
     #expect(key.curve == curve)
+  }
+}
+
+/// What `SymmetricKey` and the ``COSEKey/recipientKey()`` of a symmetric key hand over (design §1.1, §7).
+@Suite struct RecipientKeyTests {
+  private let bytes = Data(repeating: 7, count: 32)
+
+  private func secret(_ key: any COSERecipientKey, _ algorithm: COSEAlgorithm, _ operation: COSEKeyOperation) throws(COSEError) -> Data {
+    try key.symmetricSecret(for: algorithm, operation: operation).withUnsafeBytes { Data($0) }
+  }
+
+  @Test func aSymmetricKeyHandsOverItselfAndDoesNoKeyAgreement() throws {
+    let key = SymmetricKey(data: bytes)
+    #expect(try secret(key, .a256KW, .unwrapKey) == bytes)
+    #expect(try secret(key, .a128GCM, .decrypt) == bytes)
+    let peer = try COSEKey(P256.Signing.PrivateKey().publicKey)
+    #expect(throws: COSEError.unsupportedAlgorithm(.ecdhESHKDF256)) { try key.sharedSecret(with: peer, algorithm: .ecdhESHKDF256) }
+  }
+
+  /// RFC 9053 §6 and RFC 9864 §7: one key, one algorithm. An `alg` a symmetric recipient key
+  /// cannot serve, and a key-wrap `alg` whose `k` has another length, are refused when the key is
+  /// made; another algorithm is refused when the key is used.
+  @Test func recipientKeyHoldsTheKeyToItsAlg() throws {
+    for algorithm: COSEAlgorithm in [.a128GCM, .chaCha20Poly1305, .hmacSHA256Truncated64, .hmacSHA512, .directHKDFSHA256, .directHKDFSHA512, .a256KW] {
+      let key = try COSEKey.symmetric(SymmetricKey(data: bytes), algorithm: algorithm).recipientKey()
+      #expect(try secret(key, algorithm, .decrypt) == bytes, "\(algorithm)")
+      #expect(throws: COSEError.unsupportedAlgorithm(.a192KW)) { try secret(key, .a192KW, .decrypt) }
+    }
+    for algorithm: COSEAlgorithm in [.direct, .ecdhESHKDF256, .ecdhSSA128KW, .es256, 10, -12] {
+      #expect(throws: COSEError.invalidKey("alg \(algorithm) does not fit this key")) { try COSEKey.symmetric(SymmetricKey(data: bytes), algorithm: algorithm).recipientKey() }
+    }
+    #expect(throws: COSEError.invalidKey("A128KW needs a key of 16 bytes")) { try COSEKey.symmetric(SymmetricKey(data: bytes), algorithm: .a128KW).recipientKey() }
+    #expect(throws: COSEError.invalidKey("A192KW needs a key of 24 bytes")) { try COSEKey.symmetric(SymmetricKey(data: bytes), algorithm: .a192KW).recipientKey() }
+    let unbound = try COSEKey.symmetric(SymmetricKey(data: bytes)).recipientKey()
+    #expect(try secret(unbound, .a128KW, .unwrapKey) == bytes)
+    #expect(throws: COSEError.unsupportedAlgorithm(.ecdhESHKDF256)) { try unbound.sharedSecret(with: COSEKey(P256.Signing.PrivateKey().publicKey), algorithm: .ecdhESHKDF256) }
+  }
+
+  /// RFC 9052 Table 5, with `derive bits` also for `derive key`, and `encrypt` and `decrypt` also
+  /// for `wrap key` and `unwrap key` (design §7).
+  @Test func recipientKeyHonoursKeyOps() throws {
+    func key(_ operations: [COSEKeyOperation]) throws -> any COSERecipientKey {
+      try COSEKey.symmetric(SymmetricKey(data: bytes), keyOperations: operations).recipientKey()
+    }
+    #expect(try secret(key([.deriveBits]), .directHKDFSHA256, .deriveKey) == bytes)
+    #expect(try secret(key([.deriveKey]), .directHKDFSHA256, .deriveKey) == bytes)
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 7")) { try secret(key([.sign]), .directHKDFSHA256, .deriveKey) }
+    #expect(try secret(key([.decrypt]), .a256KW, .unwrapKey) == bytes)
+    #expect(try secret(key([.unwrapKey]), .a256KW, .unwrapKey) == bytes)
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 6")) { try secret(key([.wrapKey]), .a256KW, .unwrapKey) }
+    #expect(try secret(key([.encrypt]), .a256KW, .wrapKey) == bytes)
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 4")) { try secret(key([.unwrapKey]), .a256GCM, .decrypt) }
+    #expect(throws: COSEError.invalidKey("key_ops does not allow 10")) { try secret(key([.macCreate]), .hmacSHA256, .macVerify) }
+    #expect(try secret(key([.macVerify]), .hmacSHA256, .macVerify) == bytes)
+  }
+
+  @Test func recipientKeyNeedsASymmetricKeyWithK() throws {
+    #expect(throws: COSEError.invalidKey("Not a symmetric COSE_Key with a k")) { try COSEKey(parameters: [1: 4]).recipientKey() }
+    #expect(throws: COSEError.invalidKey("Not a symmetric COSE_Key with a k")) { try COSEKey(parameters: [1: 3, -1: .bytes(bytes)]).recipientKey() }
   }
 }
