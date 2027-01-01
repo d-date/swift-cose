@@ -31,11 +31,14 @@ public enum COSEError: Error, Hashable, Sendable {
   /// recipient with no `alg`, and a recipient its algorithm does not allow: a direct (-6)
   /// recipient beside one that is not direct, a direct+HKDF or direct ECDH recipient that is not
   /// the only one, a direct or key wrap recipient with a protected header (`h'A0'` included), a
-  /// ciphertext that is not empty for direct, direct+HKDF and direct ECDH or not 8 bytes longer
-  /// than the content or MAC key for key wrap, recipients of its own where the algorithm has none,
-  /// a key distribution header (-1, -20 to -26) of the wrong type, a `kdfContext` that disagrees
-  /// with those headers, neither a salt nor a PartyU nonce for direct+HKDF and ECDH-SS + HKDF (an
-  /// empty byte string counts as none), and no ephemeral key for ECDH-ES. `encrypt` and
+  /// ciphertext that is not empty (nil included) for direct, direct+HKDF and direct ECDH or not 8
+  /// bytes longer than the content or MAC key for key wrap, recipients of its own where the
+  /// algorithm has none, a key distribution header (-1, -20 to -26) of the wrong type, a
+  /// `kdfContext` that disagrees with those headers, neither a salt nor a PartyU nonce for
+  /// direct+HKDF and ECDH-SS + HKDF (an empty byte string counts as none), and no ephemeral key
+  /// for ECDH-ES. RFC 9052 §8.5.1 sets the empty ciphertext and the absent recipients for direct
+  /// and direct+HKDF; §8.5.4 leaves them open for direct ECDH, and this package asks the same of
+  /// it, as the cose-wg examples write it. `encrypt` and
   /// `authenticate` with a ``COSEKeyDistribution`` list throw it for an empty list, a direct,
   /// direct+HKDF or direct ECDH recipient that is not the only one, an ephemeral key (-1) the
   /// caller wrote, a key distribution header (-20 to -26) of the wrong type or that disagrees with
@@ -66,7 +69,8 @@ public enum COSEError: Error, Hashable, Sendable {
   /// ``COSERecipientKey`` throws it for an algorithm it refuses: a `SymmetricKey` refuses key
   /// agreement, and a key from ``COSEKey/recipientKey()`` refuses an algorithm other than its
   /// `alg`. `encrypt` and `authenticate` with a ``COSEKeyDistribution`` list throw it for a
-  /// recipient whose algorithm is not of its family.
+  /// recipient whose algorithm is not of its family, and for an ECDH recipient key whose `alg`
+  /// names another algorithm.
   case unsupportedAlgorithm(COSEAlgorithm)
   /// The signature or MAC tag does not match the message.
   ///
@@ -75,7 +79,10 @@ public enum COSEError: Error, Hashable, Sendable {
   /// `verifyV1Countersignature`, once the headers and `alg` have passed their checks.
   ///
   /// `verify(recipientAt:)` of ``COSEMac`` throws it both for a key wrap recipient that does not
-  /// unwrap and for a tag that does not match, so that the two cannot be told apart.
+  /// unwrap and for a tag that does not match: the same case, so the error does not say which
+  /// step failed. An unwrap failure returns before the tag is computed; that timing shows only
+  /// whether the wrapped key was made under the key-encryption key, which no one without that key
+  /// can do.
   case verificationFailed
   /// A key or key parameter cannot be used for the requested operation.
   ///
@@ -92,11 +99,15 @@ public enum COSEError: Error, Hashable, Sendable {
   /// the operation. `decrypt(recipientAt:)` and `verify(recipientAt:)` throw it for an ECDH-SS
   /// recipient without `senderKey`; a peer key (the ephemeral key or `senderKey`) with `d` or
   /// `key_ops`, a point off its curve, coordinates of the wrong length or another curve than the
-  /// recipient key; a shared secret that is all zero or of the wrong length; and a Partial IV,
-  /// since a key from a recipient has no Base IV. `encrypt` and `authenticate` with a
-  /// ``COSEKeyDistribution`` list throw it for a `senderKey` with ECDH-ES or none with ECDH-SS, a
-  /// static key (-2) with `d`, a recipient key with `d` or `key_ops`, and a `.partialIV` nonce.
-  /// Each of these throws it when swift-crypto fails.
+  /// recipient key; a key-encryption key whose length does not fit A128KW, A192KW or A256KW; an
+  /// empty direct+HKDF secret; a shared secret that is all zero or of the wrong length; and a
+  /// Partial IV, since a key from a recipient has no Base IV. `encrypt` and `authenticate` with a
+  /// ``COSEKeyDistribution`` list throw it for a `senderKey` with ECDH-ES or none with ECDH-SS; a
+  /// static key (-2) with `d`; a recipient key with `d` or `key_ops`, a point off its curve,
+  /// coordinates of the wrong length or another curve than `senderKey`; a key-encryption key
+  /// whose length does not fit its algorithm; an empty direct+HKDF secret; a shared secret that is
+  /// all zero or of the wrong length; and a `.partialIV` nonce. Each of these throws it when
+  /// swift-crypto fails.
   case invalidKey(String)
   /// A critical header parameter (RFC 9052 §3.1) that the caller did not say it understands.
   ///
@@ -114,7 +125,10 @@ public enum COSEError: Error, Hashable, Sendable {
   /// recipients and nonce have passed their checks, and by
   /// ``COSEContentKey/decryptContent(_:algorithm:nonce:additionalAuthenticatedData:)``.
   /// `decrypt(recipientAt:)` throws it both for a key wrap recipient that does not unwrap and
-  /// for a ciphertext that does not decrypt, so that the two cannot be told apart.
+  /// for a ciphertext that does not decrypt: the same case, so the error does not say which step
+  /// failed. An unwrap failure returns before the content is decrypted; that timing shows only
+  /// whether the wrapped key was made under the key-encryption key, which no one without that key
+  /// can do.
   case decryptionFailed
 }
 

@@ -15,8 +15,10 @@ import Crypto
 ///
 /// `SymmetricKey` conforms for direct, direct+HKDF and AES Key Wrap; the KeyAgreement private
 /// keys of P-256, P-384, P-521 and X25519, and `SecureEnclave.P256.KeyAgreement.PrivateKey`, for
-/// ECDH; ``COSEKey/recipientKey()`` returns one bound by the key's `alg` and `key_ops`. A type from
-/// another package conforms by implementing both requirements, and throws
+/// ECDH; ``COSEKey/recipientKey()`` returns one bound by the key's `alg` and `key_ops`. A
+/// `SymmetricKey` serves every symmetric recipient algorithm its length fits, so pin one with
+/// `allowedAlgorithms`, or use ``COSEKey/recipientKey()`` with `alg` (RFC 9053 §6.1.1.1, RFC 9864
+/// §7). A type from another package conforms by implementing both requirements, and throws
 /// ``COSEError/unsupportedAlgorithm(_:)`` from the one it does not serve.
 public protocol COSERecipientKey: Sendable {
   /// The symmetric secret for `algorithm`: for direct (-6) the content or MAC key itself, and
@@ -46,12 +48,13 @@ public protocol COSERecipientKey: Sendable {
   func sharedSecret(with publicKey: COSEKey, algorithm: COSEAlgorithm) throws(COSEError) -> SymmetricKey
 }
 
-/// `self` for every symmetric recipient algorithm; the library checks that its length fits. A
-/// 32-byte key fits direct with A256GCM or ChaCha20/Poly1305, direct+HKDF and A256KW alike, so pin
-/// the algorithm with `allowedAlgorithms`, or use the ``COSEKey/recipientKey()`` of a ``COSEKey``
-/// with `alg`.
+/// `self` for every symmetric recipient algorithm; the library checks that its length fits.
 extension SymmetricKey: COSERecipientKey {
-  /// `self`, whatever `algorithm` and `operation` are.
+  /// `self`, whatever `algorithm` and `operation` are; the library checks that its length fits.
+  ///
+  /// A 32-byte key fits direct with A256GCM or ChaCha20/Poly1305, direct+HKDF and A256KW alike.
+  /// RFC 9053 §6.1.1.1 asks for one algorithm per key, so pin it with `allowedAlgorithms`, or use
+  /// the ``COSEKey/recipientKey()`` of a ``COSEKey`` whose `alg` names it.
   public func symmetricSecret(for algorithm: COSEAlgorithm, operation: COSEKeyOperation) throws(COSEError) -> SymmetricKey {
     self
   }

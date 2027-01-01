@@ -292,18 +292,20 @@ public struct COSEEncrypt: Hashable, Sendable {
   /// ``COSEError/unsupportedAlgorithm(_:)`` for a recipient `alg` that is none of the above, is
   /// outside `allowedAlgorithms`, or is not ECDH-SS when `senderKey` is given;
   /// ``COSEError/invalidFormat(_:)`` for a recipient whose protected header, ciphertext or own
-  /// recipients its algorithm refuses, a salt, PartyU or PartyV header of the wrong type or that
-  /// differs from `kdfContext`, no salt and no PartyU nonce for direct+HKDF or ECDH-SS + HKDF
-  /// (RFC 9053 §6.1.2, §6.3.1; an empty one counts as none), or an ECDH-ES recipient without a
-  /// COSE_Key as its `ephemeral key`; ``COSEError/invalidKey(_:)`` for ECDH-SS without
-  /// `senderKey`, or a peer key with `d` or `key_ops`; ``COSEError/unsupportedAlgorithm(_:)`` for
-  /// a peer `alg` other than the recipient's; ``COSEError/invalidKey(_:)`` for a peer point its
-  /// curve refuses; the errors of the IV and the detached ciphertext that `decrypt(using:)` throws,
-  /// with ``COSEError/invalidKey(_:)`` for any `Partial IV`; what the key throws;
-  /// ``COSEError/invalidKey(_:)`` for a key-encryption key of the wrong length or a shared secret
-  /// that is all zeros or of the wrong length; and last ``COSEError/decryptionFailed`` for a key
-  /// that does not unwrap and for a tag that does not verify. The key is not asked before the
-  /// IV and the ciphertext have passed their checks.
+  /// recipients its algorithm refuses, a direct recipient beside one that is not direct, a
+  /// direct+HKDF or direct ECDH recipient that is not the only one, a salt, PartyU or PartyV
+  /// header of the wrong type or that differs from `kdfContext`, no salt and no PartyU nonce for
+  /// direct+HKDF or ECDH-SS + HKDF (RFC 9053 §6.1.2, §6.3.1; an empty one counts as none), or an
+  /// ECDH-ES recipient without a COSE_Key as its `ephemeral key`; ``COSEError/invalidKey(_:)`` for
+  /// ECDH-SS without `senderKey`, or a peer key with `d` or `key_ops`;
+  /// ``COSEError/unsupportedAlgorithm(_:)`` for a peer `alg` other than the recipient's;
+  /// ``COSEError/invalidKey(_:)`` for a peer point its curve refuses; the errors of the IV and the
+  /// detached ciphertext that `decrypt(using:)` throws, with ``COSEError/invalidKey(_:)`` for any
+  /// `Partial IV`; what the key throws; ``COSEError/invalidKey(_:)`` for a key-encryption key of
+  /// the wrong length, an empty direct+HKDF secret, a shared secret that is all zeros or of the
+  /// wrong length, or a direct key of another length than the content `alg` needs; and last
+  /// ``COSEError/decryptionFailed`` for a key that does not unwrap and for a tag that does not
+  /// verify. The key is not asked before the IV and the ciphertext have passed their checks.
   ///
   /// - Parameters:
   ///   - index: the recipient to read.
