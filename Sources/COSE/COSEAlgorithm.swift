@@ -58,8 +58,22 @@ public struct COSEAlgorithm: COSEIdentifier {
   /// HMAC 512/512 (7): HMAC with SHA-512, a 64-byte tag (RFC 9053 §3.1).
   public static let hmacSHA512: COSEAlgorithm = 7
 
-  /// The registry name, such as `ES256` or `HMAC 256/64`, for a signature or HMAC algorithm this
-  /// package declares; otherwise the integer, or the text in double quotes.
+  /// A128GCM (1): AES-GCM with a 16-byte key, a 12-byte nonce and a 16-byte tag (RFC 9053 §4.1).
+  public static let a128GCM: COSEAlgorithm = 1
+  /// A192GCM (2): AES-GCM with a 24-byte key, a 12-byte nonce and a 16-byte tag (RFC 9053 §4.1).
+  public static let a192GCM: COSEAlgorithm = 2
+  /// A256GCM (3): AES-GCM with a 32-byte key, a 12-byte nonce and a 16-byte tag (RFC 9053 §4.1).
+  public static let a256GCM: COSEAlgorithm = 3
+  /// ChaCha20/Poly1305 (24): a 32-byte key, a 12-byte nonce and a 16-byte tag (RFC 9053 §4.3).
+  public static let chaCha20Poly1305: COSEAlgorithm = 24
+
+  /// direct (-6): a recipient algorithm, not a content one. The key the sender and recipient
+  /// already share is the content key (RFC 9053 §6.1.1). ``COSEEncrypt`` writes and reads it.
+  public static let direct: COSEAlgorithm = -6
+
+  /// The registry name, such as `ES256`, `HMAC 256/64` or `A128GCM`, for a signature, HMAC or
+  /// content encryption algorithm this package declares, and for `direct`; otherwise the integer,
+  /// or the text in double quotes.
   public var description: String {
     switch int64Value {
     case -7: "ES256"
@@ -77,6 +91,11 @@ public struct COSEAlgorithm: COSEIdentifier {
     case 5: "HMAC 256/256"
     case 6: "HMAC 384/384"
     case 7: "HMAC 512/512"
+    case 1: "A128GCM"
+    case 2: "A192GCM"
+    case 3: "A256GCM"
+    case 24: "ChaCha20/Poly1305"
+    case -6: "direct"
     default: cborValue.textValue.map { "\"\($0)\"" } ?? int64Value.map { String($0) } ?? "\(cborValue)"
     }
   }

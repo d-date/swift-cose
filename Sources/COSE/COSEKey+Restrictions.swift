@@ -48,6 +48,30 @@ struct KeyRestrictedAuthenticator: COSEAuthenticator {
   }
 }
 
+struct KeyRestrictedContentKey: COSEContentKey {
+  let key: SymmetricKey
+  let allowed: COSEAlgorithm?
+  let canEncrypt: Bool
+  let canDecrypt: Bool
+  let baseIV: Data?
+
+  func encryptContent(_ plaintext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data {
+    guard canEncrypt else { throw .invalidKey("key_ops does not allow encrypt") }
+    try check(algorithm)
+    return try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonce, additionalAuthenticatedData: additionalAuthenticatedData)
+  }
+
+  func decryptContent(_ ciphertext: Data, algorithm: COSEAlgorithm, nonce: Data, additionalAuthenticatedData: Data) throws(COSEError) -> Data {
+    guard canDecrypt else { throw .invalidKey("key_ops does not allow decrypt") }
+    try check(algorithm)
+    return try key.decryptContent(ciphertext, algorithm: algorithm, nonce: nonce, additionalAuthenticatedData: additionalAuthenticatedData)
+  }
+
+  private func check(_ algorithm: COSEAlgorithm) throws(COSEError) {
+    if let allowed, algorithm != allowed { throw .unsupportedAlgorithm(algorithm) }
+  }
+}
+
 extension COSEKey {
   func requireOperation(_ operation: COSEKeyOperation) throws(COSEError) {
     if let operations = keyOperations, !operations.contains(operation) {
@@ -80,6 +104,26 @@ extension COSEKey {
       allowed: algorithm,
       canCreate: operations?.contains(.macCreate) ?? true,
       canVerify: operations?.contains(.macVerify) ?? true
+    )
+  }
+
+  /// A content key for the `k` of this key, bound by its `alg` and `key_ops`, with its Base IV as
+  /// ``COSEContentKey/baseIV`` (RFC 9053 §4.1, §4.3).
+  ///
+  /// Throws ``COSEError/invalidKey(_:)`` as ``symmetricKey()`` does. When it is used, the content
+  /// key throws ``COSEError/invalidKey(_:)`` when `key_ops` leaves out `encrypt` or `decrypt` for
+  /// the call, ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm other than `alg`, and what
+  /// ``SymmetricKey`` throws, for example ``COSEError/invalidKey(_:)`` for a `k` of another length
+  /// than the algorithm's key.
+  public func contentKey() throws(COSEError) -> any COSEContentKey {
+    let key = try symmetricKey()
+    let operations = keyOperations
+    return KeyRestrictedContentKey(
+      key: key,
+      allowed: algorithm,
+      canEncrypt: operations?.contains(.encrypt) ?? true,
+      canDecrypt: operations?.contains(.decrypt) ?? true,
+      baseIV: baseIV
     )
   }
 }
