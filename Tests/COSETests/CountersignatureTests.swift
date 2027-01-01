@@ -441,6 +441,27 @@ private func removing<Target: COSECountersignable>(_ label: COSELabel, from targ
     }
   }
 
+  @Test func aCountersignatureLabelInAnyProtectedHeaderIsRefused() throws {
+    let good = try countersigned().countersignatures()[0]
+    let error = COSEError.invalidFormat("Countersignatures must be in the unprotected header")
+    let message = try COSESign1.sign(payload: payload, using: key)
+    for protected: CBORMap in [[7: good.cborValue(tagged: false)], [11: good.cborValue(tagged: false)], [12: .bytes(Data(count: 64))]] {
+      // Made: refused before the signer runs, since the readers would refuse the result.
+      #expect(throws: error) { try message.countersigned(protected: protected, using: NeverCalled()) }
+      // Checked: refused even though the verifier would accept the signature.
+      var countersignerProtected = protected
+      try countersignerProtected.append(1, -8)
+      let placed = COSECountersignature(headers: try COSEHeaders(protected: countersignerProtected), signature: Data(count: 64))
+      #expect(throws: error) { try message.verifyCountersignature(placed, using: AcceptsAnything()) }
+      #expect(throws: error) { try message.verifyV1Countersignature(placed, using: AcceptsAnything()) }
+      // A countersignature passed by value is refused on a target that has one in its protected header.
+      let target = try COSESign1.sign(payload: payload, protected: protected, using: key)
+      #expect(throws: error) { try target.verifyCountersignature(good, using: AcceptsAnything()) }
+      #expect(throws: error) { try target.verifyV1Countersignature(good, using: AcceptsAnything()) }
+    }
+    try message.verifyCountersignature(good, using: AcceptsAnything())
+  }
+
   @Test func label11HoldsOneUntaggedCountersignatureOrANonEmptyArray() throws {
     let countersignature = try countersigned().countersignatures()[0]
     let shape = COSEError.invalidFormat("A countersignature header holds one untagged COSE_Countersignature or a non-empty array of them")

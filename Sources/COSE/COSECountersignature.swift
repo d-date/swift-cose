@@ -145,8 +145,8 @@ extension COSECountersignable {
   /// puts it there.
   ///
   /// Throws ``COSEError/invalidFormat(_:)`` for a label 11 that ``countersignatures(options:)``
-  /// refuses, an `alg` that is not the signer's, headers that
-  /// ``COSEHeaders/init(protected:unprotected:)`` refuses, or content that
+  /// refuses, a countersignature label (7, 11 or 12) in `protected`, an `alg` that is not the
+  /// signer's, headers that ``COSEHeaders/init(protected:unprotected:)`` refuses, or content that
   /// ``countersignedContent(detachedPayload:)`` refuses; and, once those pass, whatever the signer
   /// throws: ``COSEError/invalidKey(_:)`` for the swift-crypto signers.
   ///
@@ -166,6 +166,7 @@ extension COSECountersignable {
     using signer: some COSESigner
   ) throws(COSEError) -> Self {
     let existing = try countersignatures(under: .countersignatureV2, options: CBORDecodingOptions()).list
+    try protected.requireNoCountersignature()
     let signHeaders = try COSEParsing.headers(protected, unprotected, algorithm: signer.algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
     let content = try countersignedContent(detachedPayload: detachedPayload)
     let message = COSEStructure.countersignature(
@@ -243,8 +244,9 @@ extension COSECountersignable {
   /// ``verifyCountersignature(_:using:externalAAD:detachedPayload:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``.
   ///
   /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for a label 11 that
-  /// ``countersignatures(options:)`` refuses, an index with no countersignature, or content that
-  /// ``countersignedContent(detachedPayload:)`` refuses;
+  /// ``countersignatures(options:)`` refuses, an index with no countersignature, a countersignature
+  /// label (7, 11 or 12) in this structure's or the countersignature's protected header, or content
+  /// that ``countersignedContent(detachedPayload:)`` refuses;
   /// ``COSEError/criticalHeaderNotUnderstood(_:)`` for this structure's `crit`, then the
   /// countersignature's; ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; and
   /// ``COSEError/unsupportedAlgorithm(_:)`` for an `alg` that `allowedAlgorithms` or the verifier
@@ -281,7 +283,8 @@ extension COSECountersignable {
   /// `alg` is read from the countersignature's headers, and `crit` is checked in this structure's
   /// headers and the countersignature's.
   ///
-  /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for content that
+  /// Throws, in this order: ``COSEError/invalidFormat(_:)`` for a countersignature label (7, 11
+  /// or 12) in this structure's or the countersignature's protected header, or content that
   /// ``countersignedContent(detachedPayload:)`` refuses;
   /// ``COSEError/criticalHeaderNotUnderstood(_:)`` for this structure's `crit`, then the
   /// countersignature's; ``COSEError/invalidFormat(_:)`` for a missing or unprotected `alg`; and
@@ -435,6 +438,9 @@ extension COSECountersignable {
     allowedAlgorithms: Set<COSEAlgorithm>?,
     understoodCriticalLabels: Set<COSELabel>
   ) throws(COSEError) {
+    // A countersignature passed by value has not been through the readers' placement checks.
+    try headers.protected.requireNoCountersignature()
+    try countersignature.headers.protected.requireNoCountersignature()
     let content = try countersignedContent(detachedPayload: detachedPayload)
     try headers.requireUnderstood(understoodCriticalLabels)
     try countersignature.headers.requireUnderstood(understoodCriticalLabels)
@@ -447,6 +453,17 @@ extension COSECountersignable {
       otherFields: coveringOtherFields ? content.otherFields : []
     )
     guard try verifier.isValidSignature(countersignature.signature, over: message, algorithm: algorithm) else { throw .verificationFailed }
+  }
+}
+
+extension CBORMap {
+  /// Refuses a countersignature label in a protected bucket: RFC 9338 §2 and §3.2 put
+  /// countersignatures in the unprotected header, where the readers look for them.
+  fileprivate func requireNoCountersignature() throws(COSEError) {
+    let labels = [COSELabel.countersignatureV1, .countersignatureV2, .countersignature0V2]
+    guard !labels.contains(where: { self[$0.cborValue] != nil }) else {
+      throw .invalidFormat("Countersignatures must be in the unprotected header")
+    }
   }
 }
 
