@@ -1,6 +1,6 @@
 # swift-cose
 
-COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), [RFC 9053](https://www.rfc-editor.org/rfc/rfc9053)) for Swift, on top of [swift-cbor](https://github.com/d-date/swift-cbor) and [swift-crypto](https://github.com/apple/swift-crypto).
+COSE ([RFC 9052](https://www.rfc-editor.org/rfc/rfc9052), updated by [RFC 9338](https://www.rfc-editor.org/rfc/rfc9338), and [RFC 9053](https://www.rfc-editor.org/rfc/rfc9053)) for Swift, on top of [swift-cbor](https://github.com/d-date/swift-cbor) and [swift-crypto](https://github.com/apple/swift-crypto).
 
 ## Installation
 
@@ -115,6 +115,7 @@ Swift 6.4. iOS 16, macOS 13, tvOS 16, watchOS 9 and visionOS 1; Linux, Windows, 
 - ML-DSA-44: swift-crypto has no `MLDSA44`.
 - AES-CCM, AES-CBC-MAC, HKDF-AES-MAC, X448 and Ed448: swift-crypto's `Crypto` module has none of them, and this package stays off `_CryptoExtras`.
 - Async signers: `COSESigner`, `COSEVerifier` and `COSEAuthenticator` are synchronous.
+- Countersignatures: RFC 9052 dropped the countersignature text of RFC 8152, and RFC 9338 (STD 96), which updates RFC 9052, defines them again with header parameters 11 and 12, tag 19 and `Countersign_structure`. This package neither creates nor checks them. A message that carries one, under label 11 or 12 or the deprecated 7 or 9 in the unprotected bucket, is read and verified, and the countersignature is left as an ordinary header value.
 - Content encryption and key distribution: `COSEEncrypt0` and `COSEEncrypt` are structure only. Content encryption is planned for 1.1 and key distribution for 1.2.
 
 ## Versioning
