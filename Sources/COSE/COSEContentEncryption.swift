@@ -150,6 +150,28 @@ enum ContentEncryption {
     key: some COSEContentKey
   ) throws(COSEError) -> (headers: COSEHeaders, ciphertext: Data) {
     guard algorithm.contentKeyLength != nil else { throw .unsupportedAlgorithm(algorithm) }
+    let (headers, nonceBytes) = try sealingHeaders(
+      algorithm: algorithm,
+      protected: protected,
+      unprotected: unprotected,
+      nonce: nonce,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      baseIV: key.baseIV
+    )
+    let aad = COSEStructure.encryption(context: context, protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD)
+    return (headers, try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad))
+  }
+
+  /// The headers that `seal` writes, with `nonce` in them, and the nonce bytes, which a Partial IV
+  /// XORs into `baseIV`.
+  static func sealingHeaders(
+    algorithm: COSEAlgorithm,
+    protected: CBORMap,
+    unprotected: CBORMap,
+    nonce: COSENonce,
+    requireProtectedAlgorithm: Bool,
+    baseIV: Data?
+  ) throws(COSEError) -> (headers: COSEHeaders, nonce: Data) {
     let ivLabel = COSELabel.iv.cborValue
     let partialIVLabel = COSELabel.partialIV.cborValue
     for label in [ivLabel, partialIVLabel] where protected[label] != nil || unprotected[label] != nil {
@@ -165,12 +187,10 @@ enum ContentEncryption {
       nonceBytes = try self.nonce(iv: iv, partialIV: nil, baseIV: nil)
       try withNonce.add(ivLabel, .bytes(iv))
     case .partialIV(let partialIV):
-      nonceBytes = try self.nonce(iv: nil, partialIV: partialIV, baseIV: key.baseIV)
+      nonceBytes = try self.nonce(iv: nil, partialIV: partialIV, baseIV: baseIV)
       try withNonce.add(partialIVLabel, .bytes(partialIV))
     }
-    let headers = try COSEParsing.headers(protected, withNonce, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm)
-    let aad = COSEStructure.encryption(context: context, protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD)
-    return (headers, try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad))
+    return (try COSEParsing.headers(protected, withNonce, algorithm: algorithm, requireProtectedAlgorithm: requireProtectedAlgorithm), nonceBytes)
   }
 
   /// RFC 9052 §5.3 in a fixed order: `crit`, `alg`, the content `alg`, then `recipientStage`,

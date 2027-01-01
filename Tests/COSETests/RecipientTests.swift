@@ -808,6 +808,20 @@ import Testing
     #expect(throws: COSEError.invalidFormat("alg must be in the protected header")) {
       try COSEMac.authenticate(payload: plaintext, algorithm: .hmacSHA256, unprotected: [1: 5], recipients: [.direct(spy)])
     }
+    // So are the content headers and the nonce.
+    let nonceHeaders = "encrypt writes the IV or Partial IV that its nonce argument gives"
+    let cases: [(CBORMap, CBORMap, COSENonce, String)] = [
+      ([:], [5: .bytes(Data(count: 12))], .random, nonceHeaders),
+      ([6: .bytes(Data([1]))], [:], .random, nonceHeaders),
+      ([1: 1], [:], .random, "alg does not match the signer's or key's algorithm"),
+      ([:], [1: 3], .random, "alg must be in the protected header"),
+      ([:], [:], .iv(Data(count: 11)), "The IV must be 12 bytes"),
+    ]
+    for (protected, unprotected, nonce, error) in cases {
+      #expect(throws: COSEError.invalidFormat(error)) {
+        try COSEEncrypt.encrypt(plaintext: plaintext, algorithm: .a256GCM, protected: protected, unprotected: unprotected, recipients: [.direct(spy)], nonce: nonce)
+      }
+    }
     #expect(spy.calls.count == 0)
   }
 

@@ -416,8 +416,10 @@ public struct COSEEncrypt: Hashable, Sendable {
   ///
   /// Throws, in this order: ``COSEError/unsupportedAlgorithm(_:)`` for an `algorithm` other than
   /// A128GCM, A192GCM, A256GCM and ChaCha20/Poly1305; ``COSEError/invalidKey(_:)`` for a
-  /// ``COSENonce/partialIV(_:)``; ``COSEError/invalidFormat(_:)`` for no recipients, or a direct,
-  /// direct+HKDF or direct ECDH recipient beside another; for each recipient,
+  /// ``COSENonce/partialIV(_:)``; what
+  /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``
+  /// throws for the headers and `nonce`; ``COSEError/invalidFormat(_:)`` for no recipients, or a
+  /// direct, direct+HKDF or direct ECDH recipient beside another; for each recipient,
   /// ``COSEError/unsupportedAlgorithm(_:)`` for an algorithm that is not of its family,
   /// ``COSEError/invalidFormat(_:)`` for an `ephemeral key` (-1), which only the library writes, a
   /// salt, PartyU or PartyV header of the wrong type or that differs from the recipient's
@@ -426,10 +428,8 @@ public struct COSEEncrypt: Hashable, Sendable {
   /// ``COSEError/invalidKey(_:)`` for an ECDH recipient key with `d` or `key_ops` or a point its
   /// curve refuses, what the recipient's keys throw, and ``COSEError/invalidKey(_:)`` for a
   /// key-encryption key of the wrong length or a shared secret that is all zeros or of the wrong
-  /// length; then what
-  /// ``encrypt(plaintext:algorithm:protected:unprotected:keyID:externalAAD:nonce:requireProtectedAlgorithm:using:)``
-  /// throws for the headers and `nonce`; and last what the content key throws, for example
-  /// ``COSEError/invalidKey(_:)`` for a direct key of another length than `algorithm` needs.
+  /// length; and last what the content key throws, for example ``COSEError/invalidKey(_:)`` for a
+  /// direct key of another length than `algorithm` needs.
   public static func encrypt(
     plaintext: Data,
     algorithm: COSEAlgorithm,
@@ -470,18 +470,18 @@ public struct COSEEncrypt: Hashable, Sendable {
     if case .partialIV = nonce {
       throw .invalidKey("A Partial IV needs a key with a Base IV of \(ContentEncryption.nonceLength) bytes")
     }
-    let sent = try RecipientWriting.seal(recipients, layerAlgorithm: algorithm, keyLength: keyLength, operation: .encrypt, randomness: randomness)
-    let sealed = try ContentEncryption.seal(
-      plaintext,
+    // The content headers are public data, so they are checked before any recipient key is asked.
+    let (headers, nonceBytes) = try ContentEncryption.sealingHeaders(
       algorithm: algorithm,
       protected: protected,
       unprotected: unprotected,
-      externalAAD: externalAAD,
       nonce: nonce,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
-      context: .encrypt,
-      key: sent.key
+      baseIV: nil
     )
-    return try COSEEncrypt(headers: sealed.headers, ciphertext: sealed.ciphertext, recipients: sent.recipients)
+    let sent = try RecipientWriting.seal(recipients, layerAlgorithm: algorithm, keyLength: keyLength, operation: .encrypt, randomness: randomness)
+    let aad = COSEStructure.encryption(context: .encrypt, protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD)
+    let ciphertext = try sent.key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad)
+    return try COSEEncrypt(headers: headers, ciphertext: ciphertext, recipients: sent.recipients)
   }
 }
