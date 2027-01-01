@@ -206,8 +206,8 @@ public struct CWTClaims: Hashable, Sendable {
   /// Checks that `iss` is `issuer`. The two are compared as UTF-8 bytes, so case counts and no
   /// Unicode or URI normalisation is applied (RFC 7519 §2, StringOrURI). A missing `iss` fails.
   ///
-  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
-  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been
+  /// checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
   ///
   /// Throws ``CWTError/issuerMismatch``.
   public func validateIssuer(_ issuer: String) throws(CWTError) {
@@ -217,8 +217,8 @@ public struct CWTClaims: Hashable, Sendable {
   /// Checks that `aud` is `audience`, or an array that holds it at any position, compared as
   /// ``validateIssuer(_:)`` compares. A missing `aud` fails.
   ///
-  /// This reads the claims only: run it on claims whose signature or MAC has been checked, or use
-  /// ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
+  /// This reads the claims only: run it on claims whose signature, MAC or decryption has been
+  /// checked, or use ``CWT/validatedClaims(using:options:at:leeway:issuer:audience:)``.
   ///
   /// Throws ``CWTError/audienceMismatch``.
   public func validateAudience(_ audience: String) throws(CWTError) {
