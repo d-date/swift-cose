@@ -20,13 +20,21 @@ public struct COSEAlgorithm: COSEIdentifier {
     cborValue = value
   }
 
-  /// ES256 (-7): ECDSA with SHA-256 (RFC 9053 §2.1). P-256 keys sign and verify it.
+  /// ES256 (-7): ECDSA with SHA-256 (RFC 9053 §2.1). P-256 keys sign and verify it. The IANA
+  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
+  /// ``esp256`` is the fully-specified identifier for P-256.
   public static let es256: COSEAlgorithm = -7
-  /// ES384 (-35): ECDSA with SHA-384 (RFC 9053 §2.1). P-384 keys sign and verify it.
+  /// ES384 (-35): ECDSA with SHA-384 (RFC 9053 §2.1). P-384 keys sign and verify it. The IANA
+  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
+  /// ``esp384`` is the fully-specified identifier for P-384.
   public static let es384: COSEAlgorithm = -35
-  /// ES512 (-36): ECDSA with SHA-512 (RFC 9053 §2.1). P-521 keys sign and verify it.
+  /// ES512 (-36): ECDSA with SHA-512 (RFC 9053 §2.1). P-521 keys sign and verify it. The IANA
+  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
+  /// ``esp512`` is the fully-specified identifier for P-521.
   public static let es512: COSEAlgorithm = -36
-  /// EdDSA (-8) (RFC 9053 §2.2). Ed25519 keys sign and verify it.
+  /// EdDSA (-8) (RFC 9053 §2.2). Ed25519 keys sign and verify it. The IANA
+  /// registry marks it Deprecated because it does not name the curve (RFC 9864 §4.2.2);
+  /// ``ed25519`` is the fully-specified identifier for Ed25519.
   public static let eddsa: COSEAlgorithm = -8
 
   /// ESP256 (-9): ECDSA on P-256 with SHA-256, fully specified (RFC 9864): the curve is part of

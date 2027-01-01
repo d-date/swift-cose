@@ -21,7 +21,7 @@ try received.verify(using: key.publicKey)           // throws when the signature
 
 Each message reads with or without its tag and writes either way. ``COSEHeaders`` keeps the protected bucket as the bytes it was read from, since those bytes are what a signature or MAC covers. `sign` and `authenticate` put `alg` in the protected header. `verify` takes `allowedAlgorithms` and refuses an `alg` outside it before it checks any signature or tag.
 
-ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-DSA-87 sign and verify with swift-crypto keys, and a key only takes the algorithms of its own curve. HMAC uses `SymmetricKey` and compares tags in constant time. On Apple platforms ML-DSA needs iOS 26, macOS 26 and the like.
+ES256, ES384, ES512, EdDSA, the RFC 9864 fully-specified IDs, ML-DSA-65 and ML-DSA-87 sign and verify with swift-crypto keys, and a key only takes the algorithms of its own curve. RFC 9864 has the IANA registry mark ES256, ES384, ES512 and EdDSA Deprecated because they do not name the curve. The P-256, P-384, P-521 and Ed25519 keys still write them by default, so that verifiers that know only the RFC 9053 identifiers accept the message, and `declaring(.esp256)` and the like write the fully-specified ones. HMAC uses `SymmetricKey` and compares tags in constant time. On Apple platforms ML-DSA needs iOS 26, macOS 26 and the like.
 
 ``COSEKey`` and ``COSEKeySet`` read and write EC2, OKP, AKP and symmetric keys, and keep every parameter they do not know. ``COSEKey`` also makes a signer, verifier or authenticator that honours the key's `alg` and `key_ops`.
 
