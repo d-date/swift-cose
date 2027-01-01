@@ -17,9 +17,11 @@ jobs:
   linux:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
       - name: Test
         run: swift test
 
@@ -45,14 +47,15 @@ jobs:
   api-breakage:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
       - name: Diagnose API-breaking changes
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # Releases are tagged bare, like 1.0.0. A "v" tag would sort above every bare one.
           tag=$(git tag --list --sort=-v:refname | awk '/^[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
           case "$tag" in
@@ -100,11 +103,13 @@ jobs:
   benchmarks:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
-    container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
       - name: Install jemalloc
-        run: apt-get update -qq && apt-get install -y libjemalloc-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libjemalloc-dev
       - name: Build the benchmarks
         run: swift build --configuration release --package-path Benchmarks
 
@@ -141,48 +146,23 @@ jobs:
   format:
     timeout-minutes: 10
     runs-on: ubuntu-24.04
-    container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v4
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
       - name: Lint
         run: swift format lint --strict --recursive Package.swift Sources Tests Benchmarks
 
   windows:
     timeout-minutes: 40
     runs-on: windows-latest
-    env:
-      SWIFT_INSTALLER: ${{ github.workspace }}/../swift-installer-6.4.1-windows10.exe
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
         with:
-          path: ${{ env.SWIFT_INSTALLER }}
-          key: swift-installer-6.4.1-windows10
-      - name: Install Swift 6.4
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $installer = $env:SWIFT_INSTALLER
-          if (-not (Test-Path $installer)) {
-            $url = "https://download.swift.org/swift-6.4.1-release/windows10/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE-windows10.exe"
-            Invoke-WebRequest -Uri $url -OutFile $installer
-          }
-          $process = Start-Process -FilePath $installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Swift installer failed with exit code $($process.ExitCode)" }
-          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          $env:Path = "$machinePath;$userPath;$env:Path"
-          "$machinePath;$userPath" -split ';' | Where-Object { $_ -match 'Swift' } |
-            ForEach-Object { $_ | Out-File -FilePath $env:GITHUB_PATH -Append }
-          foreach ($name in 'SDKROOT', 'DEVELOPER_DIR', 'SWIFT_DRIVER_SWIFT_FRONTEND_EXEC') {
-            $value = [Environment]::GetEnvironmentVariable($name, 'Machine')
-            if (-not $value) { $value = [Environment]::GetEnvironmentVariable($name, 'User') }
-            if ($value) {
-              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append
-              Set-Item -Path "env:$name" -Value $value
-            }
-          }
-          swift --version
+          swift-version: "6.4.4"
+          windows-minimal: true
       - name: Test
         shell: pwsh
         run: swift test -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
@@ -191,34 +171,25 @@ jobs:
     timeout-minutes: 40
     runs-on: ubuntu-24.04
     env:
-      SWIFT_ANDROID_SDK_URL: https://download.swift.org/swift-6.4.1-release/android-sdk/swift-6.4.1-RELEASE/swift-6.4.1-RELEASE_android.artifactbundle.tar.gz
-      SWIFT_ANDROID_SDK_CHECKSUM: a356b79f8f1daa6ae3a66f4c556966ca20c0208b3659805cf30a83a0a31d6772
-      SWIFT_ANDROID_SDK_ID: swift-6.4.1-RELEASE_android
       ANDROID_NDK_HOME: /home/runner/android-ndk-r30
       ANDROID_NDK_ROOT: /home/runner/android-ndk-r30
     steps:
       - uses: actions/checkout@v4
+      # The Swift 6.4 Android SDK needs NDK r30, which the runner image does not ship and
+      # setup-swift does not download. setup-swift links the NDK that ANDROID_NDK_HOME names.
       - uses: actions/cache@v4
-        id: toolchains
+        id: ndk
         with:
-          path: |
-            ~/.local/share/swiftly
-            ~/.config/swiftpm/swift-sdks
-            ~/.swiftpm/swift-sdks
-            ${{ env.ANDROID_NDK_HOME }}
-          key: android-toolchains-swift-6.4.1-ndk-r30-v1
-      - name: Install Swift, Swift Android SDK and NDK
-        if: steps.toolchains.outputs.cache-hit != 'true'
+          path: ${{ env.ANDROID_NDK_HOME }}
+          key: android-ndk-r30-v1
+      - name: Install NDK r30
+        if: steps.ndk.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz" -o "$RUNNER_TEMP/swiftly.tar.gz"
-          tar -xzf "$RUNNER_TEMP/swiftly.tar.gz" -C "$RUNNER_TEMP"
-          sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev > /dev/null
-          "$RUNNER_TEMP/swiftly" init --quiet-shell-followup --assume-yes --skip-install
-          "$HOME/.local/share/swiftly/bin/swiftly" install 6.4.1
-          "$HOME/.local/share/swiftly/bin/swift" sdk install "$SWIFT_ANDROID_SDK_URL" --checksum "$SWIFT_ANDROID_SDK_CHECKSUM"
           curl -fSL https://dl.google.com/android/repository/android-ndk-r30-Linux.zip -o "$RUNNER_TEMP/ndk.zip"
           unzip -qo "$RUNNER_TEMP/ndk.zip" -d "$(dirname "$ANDROID_NDK_HOME")"
-      - name: Set up paths
-        run: echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb # v1.3.0
+        with:
+          swift-version: "6.4.4"
+          swift-sdks: android
       - name: Cross-build tests for aarch64
-        run: swift build --build-tests --swift-sdk "$SWIFT_ANDROID_SDK_ID" --triple aarch64-unknown-linux-android28
+        run: swift build --build-tests --swift-sdk aarch64-unknown-linux-android28
