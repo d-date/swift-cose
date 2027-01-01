@@ -94,6 +94,12 @@ extension AcmePublicKey: COSEVerifier {
 - ``COSEContentKey``
 - ``COSENonce``
 
+### Key Distribution
+
+- ``COSEKeyDistribution``
+- ``COSERecipientKey``
+- ``COSEKDFContext``
+
 ### Errors
 
 - ``COSEError``
