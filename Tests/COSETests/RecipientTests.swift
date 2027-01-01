@@ -293,6 +293,23 @@ import Testing
     }
   }
 
+  /// Direct and key wrap read no KDF or ECDH header, so their `crit` understands neither the salt
+  /// nor the ephemeral key. The caller's `understoodCriticalLabels` still can, and the shape check
+  /// then refuses the protected header that `crit` needs.
+  @Test func directAndKeyWrapUnderstandNoKDFOrECDHLabel() throws {
+    let families: [(CBORMap, Data, COSEError)] = [
+      ([1: -6], Data(), .invalidFormat("A direct recipient has an empty protected header, an empty ciphertext and no recipients")),
+      ([1: -3], Data(count: 40), .invalidFormat("A key wrap recipient has an empty protected header")),
+    ]
+    for (label, value) in [(COSELabel.salt, CBORValue.bytes(Data([1]))), (.ephemeralKey, ephemeral)] {
+      for (unprotected, ciphertext, shape) in families {
+        let critical = try recipient(unprotected, protected: [2: [label.cborValue], label.cborValue: value], ciphertext: ciphertext)
+        try expect(.criticalHeaderNotUnderstood(label), [critical])
+        try expect(shape, [critical], understood: [label])
+      }
+    }
+  }
+
   /// Direct is then the only mode (RFC 9052 §8.5.1), and a direct recipient has an empty
   /// protected header, `h''` and not `h'A0'` (RFC 9053 §6.1.1), an empty ciphertext and no
   /// recipients of its own.
