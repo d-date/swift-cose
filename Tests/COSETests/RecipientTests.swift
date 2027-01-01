@@ -122,3 +122,19 @@ import Testing
     #expect(throws: COSEError.invalidKey("Not a symmetric COSE_Key with a k")) { try COSEKey(parameters: [1: 3, -1: .bytes(bytes)]).recipientKey() }
   }
 }
+
+/// The sender's description of one recipient (design §1.6).
+@Suite struct KeyDistributionTests {
+  @Test func aDirectDistributionCarriesItsKeyAndKeyID() throws {
+    let key = SymmetricKey(data: Data(repeating: 7, count: 16))
+    let distribution = COSEKeyDistribution.direct(key, keyID: Data("our-secret".utf8))
+    #expect(distribution.algorithm == .direct && distribution.keyID == Data("our-secret".utf8))
+    #expect(distribution.protected.isEmpty && distribution.unprotected.isEmpty)
+    guard case .direct(let carried) = distribution.method else {
+      Issue.record("not a direct method")
+      return
+    }
+    #expect(try carried.symmetricSecret(for: .a128GCM, operation: .encrypt) == key)
+    #expect(COSEKeyDistribution.direct(key).keyID == nil)
+  }
+}
