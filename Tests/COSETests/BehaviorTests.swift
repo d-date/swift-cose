@@ -738,6 +738,18 @@ private struct OutsideKey: COSESigner, COSEVerifier {
     }
   }
 
+  /// A `d` that is not bytes of the curve's size is refused on every curve, Ed25519 included,
+  /// rather than cut or padded into a key.
+  @Test func aDOfTheWrongSizeOrTypeIsRefused() throws {
+    for (curve, size) in [(COSECurve.p256, 32), (.p384, 48), (.p521, 66), (.ed25519, 32)] {
+      for d: CBORValue in [.bytes(Data(repeating: 1, count: size - 1)), .bytes(Data(repeating: 1, count: size + 1)), "d"] {
+        let key = try COSEKey(parameters: [1: curve == .ed25519 ? 1 : 2, -1: curve.cborValue, -4: d])
+        expectInvalidKey { try Self.publicKey(of: key) }
+        expectInvalidKey { try key.verifier() }
+      }
+    }
+  }
+
   @Test func aCoordinateThatDoesNotMatchDIsRefused() throws {
     for curve in [COSECurve.p256, .p384, .p521] {
       let (d, publicKey) = Self.keyPair(on: curve)
