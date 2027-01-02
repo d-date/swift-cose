@@ -76,23 +76,23 @@ awk -F'\t' '
   }
   function val(a, k) { return (k in a) ? a[k] : -1 }
   { k = $1; c[k]++; order[k] = NR }
-  # A timed sweep has a time, an ARC sweep retains; each metric is the median over the sweeps that measured it.
-  $3 >= 0 { tc[k]++; t[k, tc[k]] = $3; m[k, tc[k]] = $4; b[k, tc[k]] = $5; r[k, tc[k]] = $6; ins[k, tc[k]] = ($8 == "" ? -1 : $8) }
-  $9 != "" && $9 >= 0 { ac[k]++; rt[k, ac[k]] = $9; rl[k, ac[k]] = $10; oa[k, ac[k]] = $11 }
+  # Each metric is the median over the sweeps that measured it, whatever else they measured: a timed sweep has a
+  # time, a sweep with the time turned off may still have counts, and an ARC sweep has retains.
+  { for (f = 3; f <= 11; f++) if (f != 7 && $f != "" && $f >= 0) { sc[k, f]++; s[k, f, sc[k, f]] = $f } }
   END {
-    for (k in tc) {
-      n = tc[k]
-      for (i = 1; i <= n; i++) a[i] = t[k, i]; time[k] = median(a, n); lo[k] = a[1]; hi[k] = a[n]
-      for (i = 1; i <= n; i++) a[i] = m[k, i]; mal[k] = median(a, n)
-      for (i = 1; i <= n; i++) a[i] = b[k, i]; byt[k] = median(a, n)
-      for (i = 1; i <= n; i++) a[i] = r[k, i]; rss[k] = median(a, n)
-      for (i = 1; i <= n; i++) a[i] = ins[k, i]; inst[k] = median(a, n)
-    }
-    for (k in ac) {
-      n = ac[k]
-      for (i = 1; i <= n; i++) a[i] = rt[k, i]; ret[k] = median(a, n)
-      for (i = 1; i <= n; i++) a[i] = rl[k, i]; rel[k] = median(a, n)
-      for (i = 1; i <= n; i++) a[i] = oa[k, i]; obj[k] = median(a, n)
+    for (k in c) for (f = 3; f <= 11; f++) {
+      if (!((k, f) in sc)) continue
+      q = sc[k, f]
+      for (i = 1; i <= q; i++) a[i] = s[k, f, i]
+      x = median(a, q)
+      if (f == 3) { time[k] = x; lo[k] = a[1]; hi[k] = a[q] }
+      else if (f == 4) mal[k] = x
+      else if (f == 5) byt[k] = x
+      else if (f == 6) rss[k] = x
+      else if (f == 8) inst[k] = x
+      else if (f == 9) ret[k] = x
+      else if (f == 10) rel[k] = x
+      else obj[k] = x
     }
     n = 0
     for (k in c) names[++n] = k
@@ -128,9 +128,10 @@ awk -F'\t' '
     printf "%-26s %11s %10s %9s %10s\n", "hash", "p50 ns", "MB/s", "mallocs", "bytes"
     for (i = 1; i <= n; i++) {
       k = names[i]
-      if (k !~ /^7-hash-/) continue
+      # An ARC sweep gives no time, so it has no throughput.
+      if (k !~ /^7-hash-/ || !(k in time) || time[k] <= 0) continue
       size = (k ~ /1MiB/) ? 1048576 : 1024
-      printf "%-26s %11d %10.1f %9d %10d\n", k, time[k], size / time[k] * 1000, mal[k], byt[k]
+      printf "%-26s %11d %10.1f %9d %10d\n", k, time[k], size / time[k] * 1000, val(mal, k), val(byt, k)
     }
   }
 ' "$samples"
