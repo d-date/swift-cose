@@ -90,7 +90,7 @@ let verified = try received.validatedClaims(using: .signature(key.publicKey), at
 
 ## Performance
 
-`Benchmarks/` is a separate package (ordo-one/benchmark), so the library keeps its two dependencies. `Benchmarks/run.sh` runs every benchmark in its own process, in alternating sweeps, and prints p50 wall clock, mallocs and bytes. It refuses a run with errors or no work. Each message workload is timed as a whole (`verify`), as swift-crypto alone on the same bytes (`bare`), with the crypto stubbed out (`null`) and as parse only (`parse`); the package's own cost is `verify - bare`.
+`Benchmarks/` is a separate package (ordo-one/benchmark), so the library keeps its two dependencies. `Benchmarks/run.sh` runs every benchmark in its own process, in alternating sweeps, and prints p50 wall clock, mallocs, bytes and instructions; `ARC=1` runs sweeps that count retains, releases and object allocations instead. It refuses a run with errors or no work. Each message workload is timed as a whole (`verify`), as swift-crypto alone on the same bytes (`bare`), with the crypto stubbed out (`null`) and as parse only (`parse`); the package's own cost is `verify - bare`.
 
 ```sh
 swift build --configuration release --package-path Benchmarks

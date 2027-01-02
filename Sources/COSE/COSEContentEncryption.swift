@@ -157,13 +157,15 @@ enum ContentEncryption {
     key: some COSEContentKey
   ) throws(COSEError) -> (headers: COSEHeaders, ciphertext: Data) {
     guard algorithm.contentKeyLength != nil else { throw .unsupportedAlgorithm(algorithm) }
+    // Only a Partial IV needs the Base IV, so the key is not asked for it otherwise.
+    let baseIV: Data? = if case .partialIV = nonce { key.baseIV } else { nil }
     let (headers, nonceBytes) = try sealingHeaders(
       algorithm: algorithm,
       protected: protected,
       unprotected: unprotected,
       nonce: nonce,
       requireProtectedAlgorithm: requireProtectedAlgorithm,
-      baseIV: key.baseIV
+      baseIV: baseIV
     )
     let aad = COSEStructure.encryption(context: context, protectedBytes: headers.signedProtectedBytes, externalAAD: externalAAD)
     return (headers, try key.encryptContent(plaintext, algorithm: algorithm, nonce: nonceBytes, additionalAuthenticatedData: aad))
@@ -204,6 +206,8 @@ enum ContentEncryption {
   /// Runs the decryption of RFC 9052 §5.3 in a fixed order: `crit`, `alg`, the content `alg`, then `recipientStage`, then the nonce, the ciphertext and last the key.
   ///
   /// `recipientStage` gets the content `alg` and its key length, checks the recipients from public data only, and returns the key, which is not used before the nonce and the ciphertext have passed their checks.
+  ///
+  /// This function is ``openingAlgorithm(headers:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)``, then `recipientStage`, then ``open(headers:ciphertext:context:externalAAD:detachedCiphertext:algorithm:key:)``. A caller that already holds its key calls those two functions itself, so that the key is borrowed and not copied.
   static func open<Key: COSEContentKey>(
     headers: COSEHeaders,
     ciphertext: Data?,
@@ -215,10 +219,48 @@ enum ContentEncryption {
     understoodCriticalLabels: Set<COSELabel>,
     recipientStage: (_ algorithm: COSEAlgorithm, _ keyLength: Int) throws(COSEError) -> Key
   ) throws(COSEError) -> Data {
+    let (algorithm, keyLength) = try openingAlgorithm(
+      headers: headers,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
+    )
+    return try open(
+      headers: headers,
+      ciphertext: ciphertext,
+      context: context,
+      externalAAD: externalAAD,
+      detachedCiphertext: detachedCiphertext,
+      algorithm: algorithm,
+      key: recipientStage(algorithm, keyLength)
+    )
+  }
+
+  /// The first checks of ``open(headers:ciphertext:context:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:recipientStage:)``: `crit`, `alg` and the content `alg`.
+  ///
+  /// - Returns: The content `alg` and its key length.
+  static func openingAlgorithm(
+    headers: COSEHeaders,
+    requireProtectedAlgorithm: Bool,
+    allowedAlgorithms: Set<COSEAlgorithm>?,
+    understoodCriticalLabels: Set<COSELabel>
+  ) throws(COSEError) -> (algorithm: COSEAlgorithm, keyLength: Int) {
     try headers.requireUnderstood(understoodCriticalLabels.union([.iv, .partialIV]))
     let algorithm = try COSEParsing.algorithm(of: headers, requireProtected: requireProtectedAlgorithm, allowed: allowedAlgorithms)
     guard let keyLength = algorithm.contentKeyLength else { throw .unsupportedAlgorithm(algorithm) }
-    let key = try recipientStage(algorithm, keyLength)
+    return (algorithm, keyLength)
+  }
+
+  /// The last steps of ``open(headers:ciphertext:context:externalAAD:detachedCiphertext:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:recipientStage:)``: the nonce, the ciphertext and last the key, under the `algorithm` that ``openingAlgorithm(headers:requireProtectedAlgorithm:allowedAlgorithms:understoodCriticalLabels:)`` returned.
+  static func open(
+    headers: COSEHeaders,
+    ciphertext: Data?,
+    context: COSEStructure.EncryptionContext,
+    externalAAD: Data,
+    detachedCiphertext: Data?,
+    algorithm: COSEAlgorithm,
+    key: some COSEContentKey
+  ) throws(COSEError) -> Data {
     let nonce = try nonce(iv: headers.iv, partialIV: headers.partialIV, baseIV: key.baseIV)
     let sealed: Data
     switch (ciphertext, detachedCiphertext) {

@@ -51,18 +51,36 @@ final class Lazy {
   }
 }
 
-let metrics: [BenchmarkMetric] = [.wallClock, .mallocCountTotal, .mallocBytesCount, .peakMemoryResident]
+/// Whether this process only counts retains, releases and object allocations, which `COSE_BENCH_ARC` asks for; the runtime hooks that count them slow every retain and release, so a process that counts them measures nothing else.
+let countsARC = ProcessInfo.processInfo.environment["COSE_BENCH_ARC"] != nil
+
+let metrics: [BenchmarkMetric] =
+  countsARC
+  ? [.retainCount, .releaseCount, .objectAllocCount]
+  : [.wallClock, .mallocCountTotal, .mallocBytesCount, .peakMemoryResident, .instructions]
+
+/// Workloads that also run as `<name>-k`, 1000 calls per measurement, so that a change of a few instructions or nanoseconds per call shows; every metric of a `-k` row covers the 1000 calls.
+let batched: Set<String> = [
+  "8a-encrypt0/verify", "8a-encrypt0/null", "8b-encrypt-direct/verify", "8b-encrypt-direct/null", "9b-cwt-encrypt0/verify", "9b-cwt-encrypt0/null",
+  "10a-cwt-encrypt/verify", "10a-cwt-encrypt/null", "11-encrypt0-baseiv/verify", "11-encrypt0-baseiv/null", "11-encrypt0-baseiv/sealnull",
+  "12-encrypt0-partialiv/verify", "12-encrypt0-partialiv/null",
+]
 
 func register(_ name: String, _ body: @escaping () throws -> Int) {
+  register(name, scalingFactor: .one, body)
+  if batched.contains(name) { register(name + "-k", scalingFactor: .kilo, body) }
+}
+
+private func register(_ name: String, scalingFactor: BenchmarkScalingFactor, _ body: @escaping () throws -> Int) {
   let tally = Tally()
   Benchmark(
     name,
     configuration: .init(
       metrics: metrics,
       warmupIterations: 3,
-      scalingFactor: .one,
-      maxDuration: .seconds(2),
-      maxIterations: 10_000
+      scalingFactor: scalingFactor,
+      maxDuration: countsARC ? .milliseconds(300) : .seconds(2),
+      maxIterations: countsARC ? 500 : 10_000
     )
   ) { benchmark in
     for _ in benchmark.scaledIterations {
@@ -130,4 +148,5 @@ let benchmarks: @Sendable () -> Void = {
   registerCase("6-cwt", digest: Expectations.cwt) { Fixtures.cwt() }
   registerHash(1024, "1KiB")
   registerHash(1 << 20, "1MiB")
+  registerEncryption()
 }
