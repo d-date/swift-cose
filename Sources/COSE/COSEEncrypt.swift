@@ -95,16 +95,21 @@ public struct COSEEncrypt0: Hashable, Sendable {
     allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) -> Data {
-    try ContentEncryption.open(
+    let algorithm = try ContentEncryption.openingAlgorithm(
+      headers: headers,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
+    ).algorithm
+    return try ContentEncryption.open(
       headers: headers,
       ciphertext: ciphertext,
       context: .encrypt0,
       externalAAD: externalAAD,
       detachedCiphertext: detachedCiphertext,
-      requireProtectedAlgorithm: requireProtectedAlgorithm,
-      allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels
-    ) { _, _ in key }
+      algorithm: algorithm,
+      key: key
+    )
   }
 
   /// Encrypts `plaintext` under `algorithm` (RFC 9052 §5.3).
@@ -249,19 +254,22 @@ public struct COSEEncrypt: Hashable, Sendable {
     allowedAlgorithms: Set<COSEAlgorithm>? = nil,
     understoodCriticalLabels: Set<COSELabel> = []
   ) throws(COSEError) -> Data {
-    try ContentEncryption.open(
+    let algorithm = try ContentEncryption.openingAlgorithm(
+      headers: headers,
+      requireProtectedAlgorithm: requireProtectedAlgorithm,
+      allowedAlgorithms: allowedAlgorithms,
+      understoodCriticalLabels: understoodCriticalLabels
+    ).algorithm
+    for recipient in recipients { try ContentEncryption.requireDirect(recipient) }
+    return try ContentEncryption.open(
       headers: headers,
       ciphertext: ciphertext,
       context: .encrypt,
       externalAAD: externalAAD,
       detachedCiphertext: detachedCiphertext,
-      requireProtectedAlgorithm: requireProtectedAlgorithm,
-      allowedAlgorithms: allowedAlgorithms,
-      understoodCriticalLabels: understoodCriticalLabels
-    ) { _, _ throws(COSEError) in
-      for recipient in recipients { try ContentEncryption.requireDirect(recipient) }
-      return key
-    }
+      algorithm: algorithm,
+      key: key
+    )
   }
 
   /// Decrypts the ciphertext with the content key that `key` recovers from `recipients[index]` (RFC 9052 §5.3, §8.5; RFC 9053 §5, §6).

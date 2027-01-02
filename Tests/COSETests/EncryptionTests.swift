@@ -266,6 +266,36 @@ private struct EchoKey: COSEContentKey {
     #expect(try with([direct, other]).decrypt(using: key) == plaintext)
   }
 
+  /// `decrypt(using:)` runs its checks in the order its documentation gives: each message here fails its own check and every later one, and reports its own.
+  @Test func decryptReportsTheFirstCheckThatFails() throws {
+    let wrongKey = SymmetricKey(data: Data(count: 16))
+    let keyWrap = COSERecipient(headers: try COSEHeaders(unprotected: [1: -3]), ciphertext: Data(count: 40))
+    let direct = COSERecipient(headers: try COSEHeaders(unprotected: [1: COSEAlgorithm.direct.cborValue]), ciphertext: Data())
+    let shortIV: CBORMap = [5: .bytes(Data(count: 11))]
+    let a256GCM: CBORMap = [1: COSEAlgorithm.a256GCM.cborValue]
+    let rows: [(protected: CBORMap, unprotected: CBORMap, recipient: COSERecipient, ciphertext: Data?, error: COSEError)] = [
+      ([2: .array([4]), 4: .bytes(Data([1]))], [1: COSEAlgorithm.hmacSHA256.cborValue, 5: .bytes(Data(count: 11))], keyWrap, nil, .criticalHeaderNotUnderstood(.keyID)),
+      ([:], [1: COSEAlgorithm.hmacSHA256.cborValue, 5: .bytes(Data(count: 11))], keyWrap, nil, .invalidFormat("Missing alg in the protected header")),
+      ([1: COSEAlgorithm.hmacSHA256.cborValue], shortIV, keyWrap, nil, .unsupportedAlgorithm(.hmacSHA256)),
+      (a256GCM, shortIV, keyWrap, nil, .unsupportedAlgorithm(-3)),
+      (a256GCM, shortIV, direct, nil, .invalidFormat("The IV must be 12 bytes")),
+      (a256GCM, [6: .bytes(Data([1]))], direct, nil, .invalidKey("A Partial IV needs a key with a Base IV of 12 bytes")),
+      (a256GCM, [5: .bytes(iv)], direct, nil, .invalidFormat("The ciphertext is detached and none was given")),
+      (a256GCM, [5: .bytes(iv)], direct, Data(count: 36), .invalidKey("A256GCM needs a key of 32 bytes")),
+    ]
+    for row in rows {
+      let headers = try COSEHeaders(protected: row.protected, unprotected: row.unprotected)
+      #expect(throws: row.error) { try COSEEncrypt(headers: headers, ciphertext: row.ciphertext, recipients: [row.recipient]).decrypt(using: wrongKey) }
+      // COSE_Encrypt0 has no recipients, so the recipient row is left out for it.
+      if row.error != .unsupportedAlgorithm(-3) {
+        #expect(throws: row.error) { try COSEEncrypt0(headers: headers, ciphertext: row.ciphertext).decrypt(using: wrongKey) }
+      }
+    }
+    let headers = try COSEHeaders(protected: a256GCM, unprotected: [5: .bytes(iv)])
+    #expect(throws: COSEError.decryptionFailed) { try COSEEncrypt(headers: headers, ciphertext: Data(count: 36), recipients: [direct]).decrypt(using: key) }
+    #expect(throws: COSEError.decryptionFailed) { try COSEEncrypt0(headers: headers, ciphertext: Data(count: 36)).decrypt(using: key) }
+  }
+
   @Test func theNewAlgorithmsHaveTheirRegistryNames() {
     #expect(COSEAlgorithm.a128GCM.description == "A128GCM" && COSEAlgorithm.a128GCM.int64Value == 1)
     #expect(COSEAlgorithm.a192GCM.description == "A192GCM" && COSEAlgorithm.a192GCM.int64Value == 2)
