@@ -84,6 +84,16 @@ enum Fixtures {
     return copy
   }
 
+  /// A copy of `data` with the last byte of `part` flipped, for a message whose last byte is not in its tag or ciphertext: the message still decodes, so only the cryptographic check can refuse it. `part` must occur in `data` exactly once.
+  static func flipLast(of part: Data, in data: Data) -> Data {
+    guard let range = data.range(of: part), data.range(of: part, options: .backwards) == range else {
+      fatalError("the part does not occur in the message exactly once")
+    }
+    var copy = data
+    copy[copy.index(before: range.upperBound)] ^= 1
+    return copy
+  }
+
   /// 1. mdoc issuerAuth: ES256, x5chain of two ~800-byte certificates in the unprotected header, a ~3 KB tag-24 MSO payload.
   static func issuerAuth() -> Case {
     var rng = SplitMix64(state: 0x15_5AE5)

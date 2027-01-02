@@ -161,7 +161,8 @@ enum EncryptionFixtures {
     let sealed = message.ciphertext!
     let structure = message.additionalAuthenticatedData(externalAAD: m.aad)
     let null = NullContentKey(plaintext: m.content, ciphertext: sealed)
-    let bad = Fixtures.flipLast(m.wire)
+    // The message ends with the recipient's empty ciphertext, so flip the content's tag instead.
+    let bad = Fixtures.flipLast(of: sealed, in: m.wire)
     let reading = Case(
       verify: { try COSEEncrypt(decoding: m.wire).decrypt(using: m.key, externalAAD: m.aad, allowedAlgorithms: m.allowed).count },
       parse: { try COSEEncrypt(decoding: m.wire).recipients.count },
@@ -198,7 +199,8 @@ enum EncryptionFixtures {
     let structure = try! message.toBeMACed(externalAAD: m.aad)
     let tag = message.authenticationTag
     let null = FixedTagAuthenticator(tag: tag)
-    let bad = Fixtures.flipLast(m.wire)
+    // The message ends with the recipient's empty ciphertext, so flip the tag instead.
+    let bad = Fixtures.flipLast(of: tag, in: m.wire)
     let reading = Case(
       verify: {
         let message = try COSEMac(decoding: m.wire)
@@ -259,7 +261,8 @@ enum EncryptionFixtures {
     default: fatalError("not encrypted")
     }
     let null = NullContentKey(plaintext: m.content, ciphertext: sealed)
-    let bad = Fixtures.flipLast(m.wire)
+    // A COSE_Encrypt ends with the recipient's empty ciphertext, so flip the content's tag in both forms.
+    let bad = Fixtures.flipLast(of: sealed, in: m.wire)
     let now = Date(timeIntervalSince1970: 1_444_000_000)
     let options = CWT.VerificationOptions(allowedAlgorithms: m.allowed)
     let expected = claims().map.count
